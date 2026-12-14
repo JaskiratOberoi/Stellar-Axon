@@ -1,0 +1,31 @@
+{
+  "name": "stellar-axon",
+  "version": "0.1.0",
+  "description": "Stellar Axon - hematology result review middleware. Receives analyser results, applies review rules, and forwards them to interfacing software as the analyser.",
+  "main": "./out/main/index.js",
+  "author": "Stellar Axon",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "start": "electron-vite preview",
+    "build": "npm run typecheck && electron-vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.7.0",
+    "electron-vite": "^6.0.0",
+    "lucide-react": "^1.91.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "5.9",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}
