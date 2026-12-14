@@ -68,18 +68,41 @@ const IMAGE_MIME: Record<string, string> = {
   BMP: 'image/bmp', PNG: 'image/png', JPG: 'image/jpeg', JPEG: 'image/jpeg', GIF: 'image/gif'
 }
 
+/** OBX-4 of a graph row: `WBC_PNG_BASE64` (the picture) or `WBC_PNG_BASE64_3` (raw plot data). */
+const H60_GRAPH_SEGMENT = /^([A-Z0-9]+)_PNG_BASE64(_\d+)?$/
+
+/** What each graph shows, in the order the Graphs tab lists them. */
+const H60_GRAPH_NAMES: Record<string, string> = {
+  WBC: 'WBC histogram',
+  RBC: 'RBC histogram',
+  PLT: 'PLT histogram',
+  DIFF: 'DIFF scattergram',
+  BASO: 'BASO scattergram'
+}
+
+/** Base64 of the eight-byte PNG signature. */
+const PNG_BASE64_PREFIX = 'iVBORw0KGgo'
+
+/** OBX-3 reads "1^R" on a result the analyser marks unreliable, "0" otherwise. */
+function withSuspect(flag: string, obx3: string | undefined): string {
+  const marked = (obx3 || '').split('^')[1]?.trim().toUpperCase() === 'R'
+  return marked && !flag.includes('R') ? `R${flag}` : flag
+}
+
 /**
- * Parse an EDAN H60 `ORU^R01` (HL7 v2.4). Field map, from a captured H60 frame
- * documented in Stellar Synapse:
+ * Parse an EDAN H60 `ORU^R01` (HL7 v2.4). Field map, from H60 frames captured
+ * by Stellar Synapse (graphs and messages verified on 2026-12-14):
  *  - sample id in OBR-2 (a mis-set analyser parks the barcode in PID-2 instead);
  *  - analyte mnemonic in OBX-4, value OBX-5, escaped unit OBX-6, range OBX-7,
- *    flag OBX-13;
- *  - "---" (not measured) and "***" (suppressed) appear as values.
+ *    H/L flag OBX-13, the unreliable mark as "1^R" in OBX-3;
+ *  - "---" (not measured) and "***" (suppressed) appear as values;
+ *  - with "transmit graphs as PNG" on, one `OBX||ST||<KEY>_PNG_BASE64|<PNG>`
+ *    row per graph (WBC, RBC, PLT, DIFF, BASO);
+ *  - the analyser's messages in OBR-12 and OBR-15, separated by "@".
  *
  * Unlike a results-only driver, nothing is discarded: non-numeric rows become
- * analyser messages and encapsulated-data rows become graphs. How the H60
- * encodes histograms and suspect flags on the wire has not been verified
- * against a live capture, so those two paths accept the common HL7 shapes.
+ * analyser messages and picture rows become graphs. ED-type OBX rows are also
+ * accepted as graphs.
  */
 export function parseEdanH60(body: Buffer): ParsedSample {
   const segments = parseSegments(body.toString('utf8'))
@@ -105,10 +128,32 @@ export function parseEdanH60(body: Buffer): ParsedSample {
     } else if (type === 'OBR') {
       obr2 = (seg[2] || seg[3] || '').split('^')[0].trim()
       out.measuredAt = hl7ToIso(seg[7])
+      // The analyser's own messages: "^Anisocytosis@Hypochromia" in OBR-12,
+      // "^^Basophilia@WBC scattergram abnormal" in OBR-15.
+      for (const field of [seg[12], seg[15]]) {
+        for (const text of (field || '').split(/[\^@]/)) {
+          const message = hl7Unescape(text.trim())
+          if (message && !out.messages.includes(message)) out.messages.push(message)
+        }
+      }
     } else if (type === 'OBX') {
       const code = obxCode(seg)
       const valueType = (seg[2] || '').trim().toUpperCase()
       const raw = (seg[5] || '').trim()
+      const picture = H60_GRAPH_SEGMENT.exec((seg[4] || '').trim())
+      if (picture) {
+        // `_3` companions are raw plot data, and a result re-sent from the
+        // analyser's history carries the segment name with no picture.
+        if (!picture[2] && raw.startsWith(PNG_BASE64_PREFIX)) {
+          out.graphs.push({
+            code: picture[1],
+            name: H60_GRAPH_NAMES[picture[1]] ?? picture[1],
+            mime: 'image/png',
+            data: Buffer.from(raw, 'base64')
+          })
+        }
+        continue
+      }
       if (valueType === 'ED' || /\^base64\^/i.test(raw)) {
         const parts = raw.split('^')
         const data = parts[parts.length - 1] || ''
@@ -142,13 +187,17 @@ export function parseEdanH60(body: Buffer): ParsedSample {
         refRange,
         refLow,
         refHigh,
-        flag: cleanFlag(seg[13]) || cleanFlag(seg[8])
+        flag: withSuspect(cleanFlag(seg[13]) || cleanFlag(seg[8]), seg[3])
       })
     } else if (type === 'NTE') {
       const text = hl7Unescape((seg[3] || '').trim())
       if (text) out.messages.push(text)
     }
   }
+
+  const order = Object.keys(H60_GRAPH_NAMES)
+  const rank = (code: string): number => (order.indexOf(code) < 0 ? order.length : order.indexOf(code))
+  out.graphs.sort((a, b) => rank(a.code) - rank(b.code))
 
   const pid = out.patientId
   if (obr2.length < MIN_BARCODE_LEN && pid.length >= MIN_BARCODE_LEN) {

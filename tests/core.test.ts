@@ -75,6 +75,28 @@ describe('EDAN H60 parser', () => {
     expect(p.graphs[0].data.toString()).toBe('hello')
   })
 
+  // Shape of the frames the H60 sends with "transmit graphs as PNG" on (2026-12-14).
+  it('reads PNG graphs, the unreliable mark in OBX-3 and the messages in OBR', () => {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]), Buffer.from('IHDR')]).toString('base64')
+    const g = parseEdanH60(Buffer.from([
+      'MSH|^~\\&|H60^8325|EDANLAB|||20261214125421||ORU^R01|27|P|2.4||||0||UTF8',
+      'PID|1|8829820|null ^0|||||0',
+      'OBR||3||EDANLAB^H60^Sample|0|General|20261214125217|19700101053000|0||0|^Anisocytosis@Hypochromia||20261214125131|^^Basophilia@WBC scattergram abnormal|||service',
+      'OBX||NM|0|WBC|5.67|10\\S\\9/L|3.50-9.50|0||0||5.67^10\\S\\9/L',
+      'OBX||NM|1^R|NEU#|1.77|10\\S\\9/L|1.80-6.30|2||0||1.77^10\\S\\9/L|L',
+      'OBX||NM|1^R|LYM#|2.70|10\\S\\9/L|1.10-3.20|0||0||2.7^10\\S\\9/L',
+      `OBX||ST||PLT_PNG_BASE64|${png}`,
+      `OBX||ST||WBC_PNG_BASE64|${png}`,
+      'OBX||ST||WBC_PNG_BASE64_3|AAAAAAAAAAAAAAAA',
+      'OBX||ST||RBC_PNG_BASE64|',
+      `OBX||ST||DIFF_PNG_BASE64|${png}`
+    ].join('\r')))
+    expect(g.graphs.map((x) => x.code)).toEqual(['WBC', 'PLT', 'DIFF'])
+    expect(g.graphs[0]).toMatchObject({ name: 'WBC histogram', mime: 'image/png' })
+    expect(g.observations.map((o) => `${o.code}:${o.flag}`)).toEqual(['WBC:', 'NEU#:RL', 'LYM#:R'])
+    expect(g.messages).toEqual(['Anisocytosis', 'Hypochromia', 'Basophilia', 'WBC scattergram abnormal'])
+  })
+
   it('parses range formats', () => {
     expect(parseRange('3.50-9.50')).toEqual([3.5, 9.5])
     expect(parseRange('0 ~ 1')).toEqual([0, 1])
