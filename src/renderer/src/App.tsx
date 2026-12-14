@@ -246,7 +246,7 @@ export function App() {
                 onSelect={select}
                 onTest={() => setView('activity')}
               />
-              <SampleView sample={selectedId === null ? null : detail} reviewer={reviewer} act={act} />
+              <SampleView sample={selectedId === null ? null : detail} reviewer={reviewer} act={act} notify={notify} />
             </div>
           )}
           {view === 'activity' && <ActivityView status={status} onError={fail} onOpenSettings={() => setView('settings')} />}

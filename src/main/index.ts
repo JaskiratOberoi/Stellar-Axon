@@ -1,7 +1,9 @@
-import { BrowserWindow, app, ipcMain, shell } from 'electron'
+import { BrowserWindow, app, dialog, ipcMain, shell } from 'electron'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Engine } from './core/engine'
+import { reportFileName, reportFooter, reportHtml } from './core/report'
 
 declare const __APP_VERSION__: string
 
@@ -14,6 +16,49 @@ const METHODS = new Set([
   'listSamples', 'getSample', 'editResult', 'markReviewed', 'release', 'resend',
   'getSettings', 'saveSettings', 'getStatus', 'getLog', 'getAddresses', 'simulate', 'seedShowcase'
 ])
+
+/**
+ * Print one sample's report to a PDF the reviewer chooses a place for.
+ * Returns the saved path, or null if they cancelled.
+ */
+async function exportReport(id: unknown): Promise<string | null> {
+  const sample = typeof id === 'number' ? engine?.getSample(id) : null
+  if (!sample) throw new Error('That sample is no longer in Axon.')
+
+  const options = {
+    title: 'Save report',
+    defaultPath: join(app.getPath('documents'), reportFileName(sample)),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }]
+  }
+  const choice = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
+  if (choice.canceled || !choice.filePath) return null
+
+  // The page is laid out by a hidden window that runs no scripts and loads
+  // nothing but the report itself, from a private folder removed afterwards.
+  const dir = await mkdtemp(join(app.getPath('temp'), 'axon-report-'))
+  const page = new BrowserWindow({
+    show: false,
+    webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false }
+  })
+  try {
+    const file = join(dir, 'report.html')
+    await writeFile(file, reportHtml(sample, { generatedAt: new Date().toISOString(), version: __APP_VERSION__ }), 'utf-8')
+    await page.loadFile(file)
+    const pdf = await page.webContents.printToPDF({
+      pageSize: 'A4',
+      printBackground: true,
+      margins: { top: 0.55, bottom: 0.7, left: 0.55, right: 0.55 },
+      displayHeaderFooter: true,
+      headerTemplate: '<span></span>',
+      footerTemplate: reportFooter(sample)
+    })
+    await writeFile(choice.filePath, pdf)
+    return choice.filePath
+  } finally {
+    page.destroy()
+    await rm(dir, { recursive: true, force: true })
+  }
+}
 
 function createWindow(): void {
   win = new BrowserWindow({
@@ -58,6 +103,7 @@ if (!app.requestSingleInstanceLock()) {
     engine.on('changed', () => win?.webContents.send('axon:changed'))
 
     ipcMain.handle('axon', async (_event, method: string, args: unknown[]) => {
+      if (method === 'exportReport') return await exportReport(Array.isArray(args) ? args[0] : undefined)
       if (!engine || !METHODS.has(method)) throw new Error(`Unknown request: ${method}`)
       const fn = (engine as unknown as Record<string, (...a: unknown[]) => unknown>)[method]
       return await fn.apply(engine, Array.isArray(args) ? args : [])

@@ -17,6 +17,7 @@ const api: AxonApi = {
   getAddresses: () => call('getAddresses'),
   simulate: (kind) => call('simulate', kind),
   seedShowcase: () => call('seedShowcase'),
+  exportReport: (id) => call('exportReport', id),
   onChanged: (cb) => {
     const listener = (): void => cb()
     ipcRenderer.on('axon:changed', listener)

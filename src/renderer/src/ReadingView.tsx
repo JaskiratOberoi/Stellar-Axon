@@ -1,5 +1,6 @@
 import { ChevronDown, CircleCheck, FlaskConical, Microscope, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
+import { RED_SQUARE, WHITE_SQUARE } from '../../shared/format'
 import type { Reading, ReadingMentzer, ReadingSection } from '../../shared/types'
 
 /**
@@ -8,16 +9,6 @@ import type { Reading, ReadingMentzer, ReadingSection } from '../../shared/types
  * and the full figure on its own tab.
  */
 
-const RED_CELLS = [
-  ['Microcytosis, no anaemia', 'Normal red cells', 'Macrocytosis, no anaemia'],
-  ['Microcytic anaemia', 'Normocytic anaemia', 'Macrocytic anaemia'],
-  ['Raised Hb, small cells', 'Raised Hb', 'Raised Hb, large cells']
-]
-const WHITE_CELLS = [
-  ['Neutrophil leukocytosis', 'Mixed leukocytosis', 'Lymphocytosis'],
-  ['Relative neutrophilia', 'Normal white cells', 'Relative lymphocytosis'],
-  ['Leukopenia, lymphopenia', 'Leukopenia', 'Leukopenia, neutropenia']
-]
 const SECTION_NAME = { red: 'Red cells', white: 'White cells', platelet: 'Platelets' } as const
 
 /** Which reading belongs under which result panel. */
@@ -187,13 +178,13 @@ export function ReadingTab({ r }: { r: Reading | null }) {
       <div className="read-grid">
         <SectionCard s={r.red} extra={r.mentzer && <MentzerScale m={r.mentzer} />}>
           {r.red.grid && (
-            <Square labels={RED_CELLS} cols={['MCV low', 'MCV normal', 'MCV high']} rows={['Hb normal', 'Hb low', 'Hb high']} at={r.red.grid} normal={[0, 1]} />
+            <Square {...RED_SQUARE} at={r.red.grid} />
           )}
         </SectionCard>
 
         <SectionCard s={r.white} extra={r.nlr && <NlrLadder nlr={r.nlr} />}>
           {r.white.grid && (
-            <Square labels={WHITE_CELLS} cols={['Neutrophils lead', 'Balanced', 'Lymphocytes lead']} rows={['Count high', 'Count normal', 'Count low']} at={r.white.grid} normal={[1, 1]} />
+            <Square {...WHITE_SQUARE} at={r.white.grid} />
           )}
         </SectionCard>
 

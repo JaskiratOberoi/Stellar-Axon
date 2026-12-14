@@ -268,5 +268,8 @@ export interface AxonApi {
   /** Load a batch of varied made-up samples with histograms and a scattergram, so
    * someone trying Axon out has something to review. Returns how many were added. */
   seedShowcase(): Promise<number>
+  /** Save one sample's report (results, graphs, reading) as a PDF where the reviewer
+   * chooses. Returns the saved file's path, or null if they cancelled. */
+  exportReport(id: number): Promise<string | null>
   onChanged(cb: () => void): () => void
 }

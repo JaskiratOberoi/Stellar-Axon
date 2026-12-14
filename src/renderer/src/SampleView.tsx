@@ -1,12 +1,12 @@
 import {
-  ArrowDownRight, ArrowUpRight, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, Info, Inbox, Pencil, Send, TriangleAlert, UserCheck
+  ArrowDownRight, ArrowUpRight, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, FileDown, Info, Inbox, Pencil, Send, TriangleAlert, UserCheck
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Alert, Observation, SampleDetail } from '../../shared/types'
 import { BloodFilm, ScatterArt } from './art'
 import { PanelReading, ReadingStrip, ReadingTab, sectionFor } from './ReadingView'
 import {
-  DELIVERY_LABEL, LEVEL_LABEL, dateTimeOf, isFlagged, isHigh, isLow, isSuspect, notMeasured, prettyUnit, screenColumns, timeOf
+  DELIVERY_LABEL, LEVEL_LABEL, dateTimeOf, errorText, isFlagged, isHigh, isLow, isSuspect, notMeasured, prettyUnit, screenColumns, timeOf
 } from './util'
 
 const REASONS = ['Smear review', 'Manual count', 'Rerun result', 'Sample problem (clot, clumps, lipaemia)']
@@ -14,8 +14,11 @@ const REASONS = ['Smear review', 'Manual count', 'Rerun result', 'Sample problem
 type Act = (fn: () => Promise<SampleDetail>, done?: string) => Promise<boolean>
 type Tab = 'results' | 'reading' | 'graphs' | 'history'
 
-export function SampleView(props: { sample: SampleDetail | null; reviewer: string; act: Act }) {
-  const { sample, reviewer, act } = props
+type Notify = (text: string, tone?: 'ok' | 'error') => void
+
+export function SampleView(props: { sample: SampleDetail | null; reviewer: string; act: Act; notify: Notify }) {
+  const { sample, reviewer, act, notify } = props
+  const [exporting, setExporting] = useState(false)
   const [editing, setEditing] = useState<Observation | null>(null)
   const [tab, setTab] = useState<Tab>('results')
   const [linked, setLinked] = useState<string[]>([])
@@ -35,6 +38,18 @@ export function SampleView(props: { sample: SampleDetail | null; reviewer: strin
         <p className="keys"><kbd>J</kbd> <kbd>K</kbd> move through the list <kbd>/</kbd> search</p>
       </section>
     )
+  }
+
+  const exportReport = async (): Promise<void> => {
+    setExporting(true)
+    try {
+      const path = await window.axon.exportReport(sample.id)
+      if (path) notify(`Report saved as ${path.split(/[\\/]/).pop()}`)
+    } catch (e) {
+      notify(errorText(e), 'error')
+    } finally {
+      setExporting(false)
+    }
   }
 
   const historyCount = sample.edits.length + sample.deliveries.length
@@ -60,6 +75,9 @@ export function SampleView(props: { sample: SampleDetail | null; reviewer: strin
             </div>
           </div>
           <div className="detail-actions">
+            <button className="btn" disabled={exporting} onClick={() => void exportReport()} title="Save the results, graphs and reading as a PDF">
+              <FileDown size={15} /> {exporting ? 'Preparing…' : 'Download PDF'}
+            </button>
             {sample.delivery === 'held' && (
               <button className="btn btn-primary" onClick={() => void act(() => window.axon.release(sample.id, reviewer), 'Released to the LIS')}>
                 <Send size={15} /> Release to LIS
