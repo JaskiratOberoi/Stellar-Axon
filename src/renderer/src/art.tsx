@@ -17,6 +17,19 @@ export function BrandMark({ size = 30 }: { size?: number }) {
   )
 }
 
+/**
+ * The Stellar Infomatica company mark: four discs, and the star formed in the space between them.
+ * Discs follow the text colour; the star is always the company violet.
+ */
+export function StellarMark({ size = 16 }: { size?: number }) {
+  return (
+    <svg className="stellar-mark" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true" fill="currentColor">
+      <circle cx="22" cy="22" r="20" /><circle cx="78" cy="22" r="20" /><circle cx="22" cy="78" r="20" /><circle cx="78" cy="78" r="20" />
+      <path d="M50 22A28 28 0 0 0 78 50A28 28 0 0 0 50 78A28 28 0 0 0 22 50A28 28 0 0 0 50 22Z" fill="#8f6bff" />
+    </svg>
+  )
+}
+
 /** A blood film: red cells, a neutrophil, a lymphocyte and platelets, drifting slowly. */
 export function BloodFilm() {
   const red = (cx: number, cy: number, r = 13, k = '') => (

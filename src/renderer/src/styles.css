@@ -135,6 +135,15 @@ kbd {
 .reviewer-field input::placeholder { color: var(--faint); font-weight: 400; }
 .rail-meta { display: flex; align-items: center; justify-content: space-between; padding-left: 6px; }
 .version { color: var(--faint); font-size: 12px; }
+/* Company signature: the Stellar Infomatica mark and wordmark, under the product's own. */
+.maker {
+  display: flex; align-items: center; gap: 9px; margin-top: 4px; padding: 11px 6px 0;
+  border-top: 1px solid var(--line); color: var(--ink);
+}
+.stellar-mark { flex: none; display: block; }
+.maker-text { font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; }
+.maker-light { font-weight: 400; color: var(--muted); }
+.maker-by { font-weight: 400; color: var(--faint); letter-spacing: 0.08em; text-transform: none; }
 
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .topbar {

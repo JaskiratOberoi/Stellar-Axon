@@ -219,7 +219,9 @@ section.page { break-before: page; margin-top: 0; }
 ul { padding-left: 14pt; } li { margin-top: 2pt; }
 
 .head { display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 8pt; border-bottom: 2.5pt solid #4f3fd0; }
-.brand { font-size: 9pt; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: #4f3fd0; }
+.brand { display: flex; align-items: center; gap: 5pt; font-size: 9pt; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: #4f3fd0; }
+.brand svg { width: 11pt; height: 11pt; flex: none; }
+.brand .by { font-weight: 400; color: #5b596b; }
 .head h1 { font-size: 19pt; font-weight: 650; letter-spacing: -0.01em; line-height: 1.15; }
 .level { font-size: 9pt; font-weight: 700; padding: 3pt 9pt; border-radius: 99pt; }
 .level-critical { background: #fde8e6; color: #b3261e; }
@@ -318,7 +320,7 @@ export function reportHtml(sample: SampleDetail, opts: { generatedAt: string; ve
 </head>
 <body>
   <header class="head">
-    <div><div class="brand">Stellar Axon</div><h1>Haematology report</h1></div>
+    <div><div class="brand">${STELLAR_MARK}<span>Stellar Axon</span><span class="by">by Stellar Infomatica</span></div><h1>Haematology report</h1></div>
     <span class="level level-${sample.level}">${LEVEL[sample.level]}</span>
   </header>
   <dl class="who">${who.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
@@ -331,6 +333,11 @@ export function reportHtml(sample: SampleDetail, opts: { generatedAt: string; ve
 </body>
 </html>`
 }
+
+/** The Stellar Infomatica company mark: four discs, and the star formed in the space between them. */
+const STELLAR_MARK =
+  `<svg viewBox="0 0 100 100" aria-hidden="true" fill="#1c1a2b"><circle cx="22" cy="22" r="20"/><circle cx="78" cy="22" r="20"/><circle cx="22" cy="78" r="20"/><circle cx="78" cy="78" r="20"/>` +
+  `<path d="M50 22A28 28 0 0 0 78 50A28 28 0 0 0 50 78A28 28 0 0 0 22 50A28 28 0 0 0 50 22Z" fill="#8f6bff"/></svg>`
 
 /** The line printed at the foot of every page, in the form Chromium's PDF printer takes. */
 export function reportFooter(sample: Pick<SampleDetail, 'sampleId' | 'patientName'>): string {

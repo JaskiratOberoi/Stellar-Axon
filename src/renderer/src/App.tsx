@@ -2,7 +2,7 @@ import { Activity, CircleAlert, CircleCheck, ListChecks, Moon, Settings as Setti
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SampleDetail, SampleFilter, SampleSummary, Settings, Status } from '../../shared/types'
 import { ActivityView } from './ActivityView'
-import { BrandMark } from './art'
+import { BrandMark, StellarMark } from './art'
 import { SampleView } from './SampleView'
 import { SettingsView } from './SettingsView'
 import { Worklist } from './Worklist'
@@ -192,6 +192,12 @@ export function App() {
             >
               {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
             </button>
+          </div>
+          <div className="maker" aria-label="By Stellar Infomatica">
+            <StellarMark size={18} />
+            <span className="maker-text">
+              <span className="maker-by">by</span> Stellar <span className="maker-light">Infomatica</span>
+            </span>
           </div>
         </div>
       </nav>
