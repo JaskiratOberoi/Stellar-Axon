@@ -1,0 +1,900 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --h: 174; --as: 72%; --al: 56%;
+    --ground: hsl(205 38% 6.5%); --plate: hsl(205 30% 10.5%); --well: hsl(205 24% 15.5%); --line: hsl(200 22% 22%);
+    --ink: hsl(195 30% 95%); --muted: hsl(200 14% 71%); --accent: hsl(var(--h) var(--as) var(--al)); --accent-ink: hsl(var(--h) 60% 8%);
+    --red: hsl(4 88% 70%); --amber: hsl(38 94% 64%); --green: hsl(148 54% 60%); --blue: hsl(212 90% 74%); --violet: hsl(250 92% 76%);
+    --mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+    --text: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: #04090c; }
+  body { font-family: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+  #stage { position: absolute; inset: 0; overflow: hidden; background: hsl(208 44% 4.5%); }
+  .glow { position: absolute; border-radius: 50%; filter: blur(120px); will-change: transform; }
+  #g1 { width: 900px; height: 900px; background: hsl(var(--h) 85% 42% / .30); left: -260px; top: -200px; }
+  #g2 { width: 800px; height: 800px; background: hsl(214 90% 52% / .24); right: -300px; top: 760px; }
+  #g3 { width: 760px; height: 760px; background: hsl(190 85% 45% / .16); left: -200px; bottom: -280px; }
+  #gr { position: absolute; inset: 0; background: radial-gradient(ellipse 90% 60% at 50% 58%, hsl(4 90% 50% / .32), transparent 70%); opacity: 0; }
+  #grid { position: absolute; inset: 0; background-image: linear-gradient(hsl(190 40% 80% / .04) 1px, transparent 1px), linear-gradient(90deg, hsl(190 40% 80% / .04) 1px, transparent 1px); background-size: 72px 72px; mask-image: radial-gradient(ellipse 80% 70% at 50% 40%, #000 30%, transparent 100%); }
+
+  #progress { position: absolute; left: 60px; right: 60px; top: 176px; height: 5px; display: flex; gap: 6px; }
+  #progress i { flex: 1; border-radius: 3px; background: hsl(190 20% 80% / .16); overflow: hidden; position: relative; }
+  #progress i b { position: absolute; inset: 0; background: var(--accent); transform-origin: 0 50%; border-radius: 3px; }
+
+  #cap { position: absolute; left: 60px; right: 60px; top: 216px; }
+  .chip { display: inline-flex; align-items: center; gap: 12px; font-size: 23px; font-weight: 650; letter-spacing: .13em; color: var(--accent); padding: 10px 20px 11px; border-radius: 999px; background: hsl(var(--h) var(--as) var(--al) / .12); border: 1.5px solid hsl(var(--h) var(--as) var(--al) / .36); }
+  .chip::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 14px var(--accent); }
+  #cap h1 { font-size: 62px; line-height: 1.07; font-weight: 700; letter-spacing: -.022em; margin-top: 22px; text-wrap: balance; }
+  #cap p { font-size: 30px; line-height: 1.34; color: var(--muted); margin-top: 18px; max-width: 950px; font-family: var(--text); text-wrap: pretty; }
+
+  #win { position: absolute; left: 40px; top: 596px; width: 1000px; height: 1090px; border-radius: 30px; background: var(--ground); border: 1.5px solid hsl(var(--h) 40% 70% / .28); box-shadow: 0 60px 140px -30px hsl(var(--h) 90% 22% / .75), 0 0 0 10px hsl(var(--h) 50% 60% / .05), 0 24px 60px rgba(0,0,0,.55); overflow: hidden; transform-origin: 50% 40%; }
+  #bar { height: 46px; display: flex; align-items: center; gap: 9px; padding: 0 20px; background: hsl(205 36% 8%); border-bottom: 1px solid var(--line); font-size: 18px; color: var(--muted); font-family: var(--text); }
+  #bar s { width: 12px; height: 12px; border-radius: 50%; background: hsl(205 16% 25%); text-decoration: none; }
+  #bar span { margin-left: 10px; }
+  #bar em { margin-left: auto; font-style: normal; display: flex; align-items: center; gap: 9px; color: var(--ink); font-weight: 600; }
+  #bar em::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
+  #view { position: absolute; left: 0; right: 0; top: 46px; bottom: 0; overflow: hidden; background: hsl(205 36% 7.5%); }
+  .scr { position: absolute; inset: 0; padding: 26px 30px; }
+  #ripple { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 4px solid var(--accent); background: hsl(var(--h) var(--as) var(--al) / .22); pointer-events: none; z-index: 20; }
+  #cursor { position: absolute; left: 0; top: 0; width: 54px; height: 54px; filter: drop-shadow(0 6px 10px rgba(0,0,0,.6)); transform-origin: 8px 6px; z-index: 21; }
+
+  .card { background: var(--plate); border: 1.5px solid var(--line); border-radius: 22px; }
+  .mono { font-family: var(--mono); }
+  .tag { display: inline-flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 650; padding: 5px 13px 6px; border-radius: 999px; white-space: nowrap; font-family: var(--text); }
+  .t-red { background: hsl(4 88% 70% / .16); color: var(--red); border: 1px solid hsl(4 88% 70% / .4); }
+  .t-amber { background: hsl(38 94% 64% / .15); color: var(--amber); border: 1px solid hsl(38 94% 64% / .38); }
+  .t-green { background: hsl(148 54% 60% / .15); color: var(--green); border: 1px solid hsl(148 54% 60% / .36); }
+  .t-blue { background: hsl(212 90% 74% / .15); color: var(--blue); border: 1px solid hsl(212 90% 74% / .36); }
+  .t-acc { background: hsl(var(--h) var(--as) var(--al) / .14); color: hsl(var(--h) 90% 80%); border: 1px solid hsl(var(--h) var(--as) var(--al) / .36); }
+  .t-mute { background: var(--well); color: var(--muted); border: 1px solid var(--line); }
+  h2.st { font-size: 40px; font-weight: 700; letter-spacing: -.015em; line-height: 1.1; }
+  .sub { font-size: 23px; color: var(--muted); font-family: var(--text); margin-top: 6px; }
+  .lbl { font-size: 19px; letter-spacing: .12em; color: var(--muted); font-weight: 650; text-transform: uppercase; }
+  .fx { display: flex; align-items: center; gap: 14px; }
+  .sp { margin-left: auto; }
+  .hd { height: 92px; display: flex; align-items: flex-start; gap: 14px; }
+  .stack { display: grid; } .stack > * { grid-area: 1 / 1; }
+  .g3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .kpi { padding: 16px 22px; }
+  .kpi i { font-style: normal; font-size: 20px; color: var(--muted); font-family: var(--text); display: block; }
+  .kpi b { font-size: 52px; font-weight: 750; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; display: block; }
+  .kpi small { font-size: 19px; font-family: var(--text); color: var(--green); font-weight: 650; }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  .chips span { font-size: 22px; }
+  .aicard { padding: 24px 28px; border-radius: 24px; background: linear-gradient(160deg, hsl(var(--h) 46% 16%), hsl(var(--h) 40% 10%)); border: 1.5px solid hsl(var(--h) var(--as) var(--al) / .5); box-shadow: 0 24px 70px hsl(var(--h) 90% 22% / .45); }
+  .aicard .ttl { display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 700; letter-spacing: .12em; color: var(--accent); }
+  .aicard .txt { font-size: 29px; line-height: 1.36; margin-top: 12px; font-family: var(--text); }
+  .aicard .txt b { color: hsl(var(--h) 95% 82%); font-weight: 700; }
+  .ico { flex: none; }
+
+  /* Tables */
+  .tbl { overflow: hidden; }
+  .trow { display: grid; align-items: center; column-gap: 12px; padding: 0 24px; border-top: 1px solid var(--line); font-family: var(--text); font-size: 25px; }
+  .trow.th { border-top: 0; height: 50px; font-size: 18px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 650; }
+  .trow b { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  /* ICU */
+  #icu-rows .trow, #s-icu .th { grid-template-columns: 124px 206px 240px 1fr; }
+  #icu-rows .trow { height: 84px; }
+  #icu-rows .bed { font-family: var(--mono); font-weight: 700; font-size: 25px; }
+  #icu-focus { margin-top: 16px; padding: 20px 26px; height: 236px; border-color: hsl(4 88% 70% / .5); }
+  .big { font-size: 60px; font-weight: 750; letter-spacing: -.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .big small { font-size: 26px; font-weight: 600; letter-spacing: 0; margin-left: 8px; opacity: .8; }
+  .btn { height: 92px; border-radius: 22px; background: var(--accent); color: var(--accent-ink); font-size: 31px; font-weight: 750; display: flex; align-items: center; justify-content: center; gap: 14px; box-shadow: 0 16px 44px hsl(var(--h) 90% 40% / .5); }
+  .done { height: 92px; border-radius: 22px; background: hsl(148 40% 13%); border: 2px solid hsl(148 54% 60% / .7); display: flex; align-items: center; gap: 14px; padding: 0 22px; font-size: 26px; font-weight: 700; }
+  .done span { display: block; font-size: 19px; font-weight: 500; color: hsl(148 30% 80%); font-family: var(--text); margin-top: 2px; }
+  #icu-trail { display: flex; gap: 8px; margin-top: 18px; }
+  #icu-trail span { font-size: 18px; padding: 6px 11px 7px; }
+  #icu-trail b { font-family: var(--mono); margin-right: 2px; }
+
+  /* AKI */
+  #aki-stats .kpi b { font-size: 44px; } #aki-stats .kpi b small { font-size: 21px; color: var(--muted); font-weight: 500; margin-left: 6px; }
+  #aki-sent { display: flex; align-items: center; gap: 12px; margin-top: 16px; font-size: 23px; font-family: var(--text); color: var(--muted); }
+
+  /* Rounds */
+  #mr-rows .trow, #s-mr .th { grid-template-columns: 1fr 170px 170px 210px; }
+  #mr-rows .trow { height: 72px; }
+  #mr-rows .trow span:nth-child(2) { color: var(--muted); }
+  #mr-rows small { font-size: 18px; color: var(--muted); margin-left: 8px; }
+  .bul { display: flex; gap: 14px; align-items: flex-start; font-size: 29px; line-height: 1.3; font-family: var(--text); margin-top: 16px; }
+  .bul::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--c, var(--green)); margin-top: 12px; flex: none; box-shadow: 0 0 12px var(--c, var(--green)); }
+
+  /* Assistant */
+  .bubble { margin-left: 170px; padding: 22px 26px; border-radius: 26px 26px 6px 26px; background: hsl(var(--h) 60% 30%); font-size: 29px; line-height: 1.3; font-family: var(--text); min-height: 84px; }
+  .ans .arow { display: grid; grid-template-columns: 190px 1fr auto; align-items: center; column-gap: 14px; height: 98px; border-top: 1px solid hsl(var(--h) 30% 60% / .2); font-family: var(--text); font-size: 25px; }
+  .ans .arow b { font-family: var(--mono); font-size: 24px; }
+  .ans .arow em { font-style: normal; color: var(--red); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .guard { height: 78px; border-radius: 20px; display: flex; align-items: center; gap: 14px; padding: 0 22px; font-size: 23px; font-family: var(--text); background: var(--plate); border: 1.5px solid var(--line); }
+
+  /* Tracking */
+  #tk-line { position: absolute; left: 49px; top: 68px; width: 6px; height: 512px; border-radius: 3px; background: var(--well); overflow: hidden; }
+  #tk-fill { position: absolute; left: 0; right: 0; top: 0; height: 0; background: var(--accent); border-radius: 3px; }
+  .step { position: relative; height: 128px; padding-left: 120px; display: flex; flex-direction: column; justify-content: center; }
+  .step .dot { position: absolute; left: 28px; top: 40px; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--well); border: 2px solid var(--line); }
+  .step h4 { font-size: 29px; font-weight: 700; } .step p { font-size: 22px; color: var(--muted); font-family: var(--mono); margin-top: 3px; }
+  #tk-eta { text-align: center; padding: 26px 18px; }
+  #tk-eta .n { font-size: 150px; font-weight: 750; letter-spacing: -.05em; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+
+  /* Retest */
+  .rt { height: 132px; margin-top: 14px; padding: 0 24px; display: grid; grid-template-columns: 64px 1fr auto; align-items: center; column-gap: 18px; }
+  .rt .ic { width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center; background: hsl(38 94% 64% / .14); }
+  .rt h4 { font-size: 28px; font-weight: 700; } .rt p { font-size: 22px; color: var(--muted); font-family: var(--text); margin-top: 4px; }
+  .meter { height: 12px; border-radius: 6px; background: var(--well); overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; border-radius: 6px; background: var(--c, var(--accent)); }
+
+  /* Axon */
+  #ax-pipe { position: relative; height: 120px; }
+  .pn { position: absolute; top: 14px; height: 92px; width: 250px; display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 26px; font-weight: 700; }
+  .ck { height: 86px; padding: 0 18px; display: grid; grid-template-columns: 42px 1fr; align-items: center; column-gap: 12px; font-family: var(--text); border-radius: 18px; }
+  .ck b { font-size: 23px; font-weight: 650; display: block; line-height: 1.15; } .ck small { font-size: 18px; color: var(--muted); display: block; margin-top: 2px; }
+  .ck .stt { width: 42px; height: 42px; position: relative; }
+  .ck .stt > * { position: absolute; inset: 0; }
+  .ban { border-radius: 20px; display: flex; align-items: center; gap: 16px; padding: 16px 22px; font-size: 24px; line-height: 1.3; font-family: var(--text); background: hsl(4 50% 12%); border: 1.5px solid hsl(4 88% 70% / .55); }
+  .ban b { color: var(--red); }
+  .ban.am { background: hsl(38 50% 11%); border-color: hsl(38 94% 64% / .5); } .ban.am b { color: var(--amber); }
+
+  /* Quality */
+  .lj { margin-top: 2px; padding: 12px 18px 6px; }
+  .lj .cap2 { font-size: 21px; font-family: var(--text); color: var(--muted); display: flex; gap: 18px; align-items: center; }
+  .lj .cap2 b { color: var(--ink); font-size: 23px; }
+  #wg { margin-top: 14px; display: flex; gap: 10px; align-items: center; height: 46px; }
+  #wg .tag { font-family: var(--mono); font-size: 21px; padding: 7px 14px 8px; }
+  .qm { height: 96px; padding: 0 20px; display: flex; align-items: center; gap: 14px; font-family: var(--text); }
+  .qm b { font-size: 25px; font-weight: 700; display: block; } .qm small { font-size: 19px; color: var(--muted); display: block; margin-top: 2px; }
+  .qm .d { width: 14px; height: 14px; border-radius: 50%; flex: none; background: var(--c); box-shadow: 0 0 12px var(--c); }
+
+  /* Bars */
+  .brow { display: grid; grid-template-columns: 300px 1fr 90px; align-items: center; column-gap: 16px; font-family: var(--text); font-size: 25px; padding: 0 24px; }
+  .brow .meter { height: 18px; border-radius: 9px; }
+  .brow b { text-align: right; font-size: 27px; font-variant-numeric: tabular-nums; }
+
+  /* Departments */
+  .dp { height: 160px; padding: 20px 22px 0 26px; position: relative; overflow: hidden; }
+  .dp::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 8px; background: var(--c); box-shadow: 0 0 26px var(--c); }
+  .dp h4 { font-size: 30px; font-weight: 700; } .dp p { font-size: 22px; line-height: 1.3; color: var(--muted); font-family: var(--text); margin-top: 8px; }
+
+  .full { position: absolute; inset: 0; }
+  .ctr { position: absolute; left: 0; right: 0; text-align: center; }
+  .by { font-size: 26px; letter-spacing: .2em; font-weight: 600; color: var(--muted); text-transform: uppercase; }
+
+  /* Intro / outro */
+  .nlogo { position: absolute; left: 280px; width: 520px; }
+  .wm { font-size: 112px; font-weight: 750; letter-spacing: -.02em; line-height: 1; }
+  .wm span { background: linear-gradient(100deg, #22d3ee, #2dd4bf 45%, #60a5fa); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .kick { font-size: 28px; letter-spacing: .17em; font-weight: 650; color: var(--accent); text-transform: uppercase; }
+  .tagl { font-size: 66px; line-height: 1.1; font-weight: 700; letter-spacing: -.022em; text-wrap: balance; padding: 0 70px; }
+  .tagl em { font-style: normal; color: var(--accent); white-space: nowrap; }
+  .pills { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; padding: 0 60px; }
+  .pills span { font-size: 25px; font-weight: 600; padding: 10px 20px 11px; border-radius: 999px; background: hsl(var(--h) var(--as) var(--al) / .13); color: hsl(var(--h) 90% 84%); border: 1px solid hsl(var(--h) var(--as) var(--al) / .32); }
+  .tech { display: flex; justify-content: center; align-items: center; gap: 22px; font-size: 24px; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .tech img { height: 62px; }
+
+  /* Hook */
+  .hk { position: absolute; left: 60px; right: 60px; height: 150px; padding: 0 32px; display: grid; grid-template-columns: 84px 1fr; align-items: center; column-gap: 26px; border-radius: 28px; background: hsl(205 30% 10.5% / .92); border: 1.5px solid var(--line); }
+  .hk .ic { width: 84px; height: 84px; border-radius: 24px; display: grid; place-items: center; background: hsl(var(--h) var(--as) var(--al) / .14); }
+  .hk h3 { font-size: 36px; font-weight: 700; } .hk p { font-size: 26px; color: var(--muted); font-family: var(--text); margin-top: 4px; }
+
+  /* Architecture */
+  .an { position: absolute; border-radius: 26px; background: hsl(205 30% 10.5% / .94); border: 1.5px solid var(--line); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,.4); }
+  .an h3 { font-size: 34px; font-weight: 700; } .an p { font-size: 23px; color: var(--muted); font-family: var(--text); margin-top: 4px; }
+  .an.hot { border-color: hsl(var(--h) var(--as) var(--al) / .8); background: hsl(var(--h) 44% 12% / .95); box-shadow: 0 0 0 8px hsl(var(--h) var(--as) var(--al) / .08), 0 30px 90px hsl(var(--h) 90% 25% / .5); }
+  .an.o h3 { font-size: 27px; }
+  #ar-note { position: absolute; left: 70px; right: 70px; top: 1588px; text-align: center; font-size: 25px; line-height: 1.35; color: var(--muted); font-family: var(--text); }
+  #ar-note b { color: var(--ink); }
+
+  #foot { position: absolute; left: 0; right: 0; top: 1716px; display: flex; justify-content: center; align-items: center; gap: 14px; font-size: 23px; color: hsl(200 14% 71% / .85); letter-spacing: .03em; font-family: var(--text); }
+  #foot b { color: var(--ink); font-weight: 650; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="glow" id="g1"></div><div class="glow" id="g2"></div><div class="glow" id="g3"></div>
+  <div id="gr"></div>
+  <div id="grid"></div>
+
+  <div id="progress"></div>
+  <div id="cap"><span class="chip" id="chip"></span><h1 id="h1"></h1><p id="sub"></p></div>
+
+  <div id="win">
+    <div id="bar"><s></s><s></s><s></s><span id="bar-t">Noble Infinity</span><em>Demo · simulated data</em></div>
+    <div id="view">
+
+      <!-- 1 ICU command centre -->
+      <div class="scr" id="s-icu">
+        <div class="hd" data-in="0"><div><h2 class="st">ICU Command Centre</h2><div class="sub">Medical ICU · 12 beds · 10:53</div></div><span class="tag t-green sp">● Live</span></div>
+        <div class="g3">
+          <div class="card kpi" data-in=".2"><i>Patients</i><b data-count="12" data-at=".3">0</b></div>
+          <div class="card kpi" data-in=".3"><i>Critical alerts</i><b style="color:var(--red)" data-count="3" data-at=".4">0</b></div>
+          <div class="card kpi" data-in=".4"><i>Tests pending</i><b style="color:var(--amber)" data-count="8" data-at=".5">0</b></div>
+        </div>
+        <div class="card tbl" style="margin-top:16px">
+          <div class="trow th"><span>Bed</span><span>Test</span><span>Result</span><span>Status</span></div>
+          <div id="icu-rows"></div>
+        </div>
+        <div class="card" id="icu-focus" data-in="1.6">
+          <div class="fx">
+            <div><div class="lbl" style="color:var(--red)">ICU 02 · Potassium</div><div class="big" style="color:hsl(4 100% 78%)">6.8<small>mmol/L</small></div></div>
+            <div style="margin-left:26px;font-family:var(--text);font-size:21px;color:var(--muted);line-height:1.35;white-space:nowrap">Previous<br><b style="color:var(--ink);font-size:25px">5.1</b> · 6 h ago</div>
+            <div class="sp stack" style="width:370px">
+              <div class="btn" id="icu-btn" data-out="6"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.500 4.500L19 7.500"/></svg>Acknowledge</div>
+              <div class="done" data-in="6.02"><svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="hsl(148 54% 60%)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M7.500 12.500l3 3 6-6.500"/></svg><div>Acknowledged<span>Dr A. Mehra · 10:55</span></div></div>
+            </div>
+          </div>
+          <div id="icu-trail">
+            <span class="tag t-mute" data-pop="2.2"><b>10:38</b> Result</span>
+            <span class="tag t-mute" data-pop="2.5"><b>10:38</b> Doctor + nurse alerted</span>
+            <span class="tag t-red" data-pop="4.1"><b>10:53</b> Escalated</span>
+            <span class="tag t-green" data-pop="6.3"><b>10:55</b> Acknowledged</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2 Early warning: AKI -->
+      <div class="scr" id="s-aki">
+        <div class="hd" data-in="0"><div><h2 class="st">ICU Bed 09</h2><div class="sub">Serum creatinine · last 48 hours</div></div>
+          <div class="sp stack"><span class="tag t-mute" data-out="4.6" style="font-size:22px;justify-self:end">No critical value</span><span class="tag t-amber" data-in="4.6" style="font-size:22px;justify-self:end">Possible AKI</span></div></div>
+        <div class="card" data-in=".3" style="padding:10px 14px 4px"><svg id="aki-ch" width="910" height="296" viewBox="0 0 910 296"></svg></div>
+        <div class="g3" id="aki-stats" style="margin-top:14px">
+          <div class="card kpi" data-in="3.3"><i>Baseline</i><b>0.8<small>mg/dL</small></b></div>
+          <div class="card kpi" data-in="3.45"><i>Now</i><b style="color:var(--amber)">1.5<small>mg/dL</small></b></div>
+          <div class="card kpi" data-in="3.6"><i>Change in 48 h</i><b style="color:var(--amber)" data-count="87.5" data-dec="1" data-pre="+" data-suf="%" data-at="3.7">0</b></div>
+        </div>
+        <div class="aicard" data-in="4.6" style="margin-top:14px">
+          <div class="ttl"><svg class="ico" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.500-7 4 14 2.500-7h5"/></svg>EARLY WARNING</div>
+          <div class="txt" style="min-height:118px" data-type data-at="5.0" data-dur="2.2">Creatinine has risen <b>87.5% in 48 hours</b>. This meets the serum creatinine criteria for <b>stage 1 AKI</b>. Clinical review advised.</div>
+          <div id="aki-sent"><span data-in="7.3">Sent to Dr R. Kapoor, nephrology on call</span><span class="tag t-green sp" data-pop="7.9">Acknowledged in 2 min</span></div>
+        </div>
+        <div style="margin-top:16px"><div class="lbl" data-in="8.1">Also watching for</div>
+          <div class="chips" id="aki-chips"></div></div>
+      </div>
+
+      <!-- 3 Morning rounds -->
+      <div class="scr" id="s-mr">
+        <div class="hd" data-in="0"><div><h2 class="st">Morning Rounds</h2><div class="sub">ICU Bed 05 · Admission day 4 · Dr R. Kapoor</div></div><span class="tag t-acc sp mono" style="font-size:22px">06:30</span></div>
+        <div class="card tbl"><div class="trow th"><span>Parameter</span><span>Yesterday</span><span>Today</span><span>Trend</span></div><div id="mr-rows"></div></div>
+        <div class="aicard" data-in="2.3" style="margin-top:16px;padding-bottom:22px">
+          <div class="ttl"><svg class="ico" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>AI SUMMARY</div>
+          <div class="bul" data-in="2.8">Inflammatory markers are coming down.</div>
+          <div class="bul" data-in="3.4">Platelet count has risen; lactate has fallen.</div>
+          <div class="bul" data-in="4.0" style="--c:var(--amber)"><span><b style="color:var(--amber)">Renal function needs attention:</b> creatinine is rising.</span></div>
+          <div class="fx" style="margin-top:18px" data-in="5.0"><span class="tag t-blue">Pending</span><span style="font-size:24px;font-family:var(--text)">Blood culture and antibiotic sensitivity</span></div>
+        </div>
+        <div class="guard" data-in="5.8" style="margin-top:16px"><svg class="ico" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/></svg><span>Sent to the consultant at <b>06:30</b>, for every admitted patient.</span></div>
+      </div>
+
+      <!-- 4 Assistant -->
+      <div class="scr" id="s-ai">
+        <div class="hd" data-in="0"><div><h2 class="st">Infinity Assistant</h2><div class="sub">Inside the HIS · Dr R. Kapoor's patients</div></div><span class="tag t-acc sp" style="font-size:20px">Verified results only</span></div>
+        <div class="bubble" data-in=".2"><span data-type data-at=".5" data-dur="1.5">Which of my patients have falling platelet counts?</span></div>
+        <div class="aicard ans" data-in="2.5" style="margin-top:16px;padding-bottom:16px">
+          <div class="ttl">3 PATIENTS · LAST 72 HOURS</div>
+          <div style="margin-top:12px">
+            <div class="arow" data-in="2.9"><b>ICU 07</b><span>62,000 → <em>18,000</em> /µL</span><span class="tag t-mute" style="font-size:18px">Report H-2291</span></div>
+            <div class="arow" data-in="3.2"><b>Ward 4B-12</b><span>2,10,000 → <em style="color:var(--amber)">1,28,000</em> /µL</span><span class="tag t-mute" style="font-size:18px">Report H-2304</span></div>
+            <div class="arow" data-in="3.5"><b>ICU 03</b><span>1,50,000 → <em style="color:var(--amber)">96,000</em> /µL</span><span class="tag t-mute" style="font-size:18px">Report H-2317</span></div>
+          </div>
+          <div class="fx" data-in="3.9" style="margin-top:10px;font-size:22px;color:var(--muted);font-family:var(--text)"><span class="tag t-green">✓</span>Read from 9 verified CBC reports. Tap a report to open it.</div>
+        </div>
+        <div style="margin-top:18px"><div class="lbl" data-in="4.5">Doctors also ask</div><div class="chips" id="ai-chips"></div></div>
+        <div class="guard" data-in="6.2" style="margin-top:20px;height:92px;font-size:25px"><svg class="ico" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="hsl(148 54% 60%)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/><path d="M8.500 12l2.500 2.500 4.500-5"/></svg><span>Cites the report. Never invents a value. Decides no treatment.</span></div>
+      </div>
+
+      <!-- 5 Sample tracking -->
+      <div class="scr" id="s-tk">
+        <div class="hd" data-in="0"><div><h2 class="st">Troponin I</h2><div class="sub">Emergency · Bed ER-04 · <span class="mono">S-2412-0611</span></div></div><span class="tag t-red sp" style="font-size:22px">STAT</span></div>
+        <div style="display:grid;grid-template-columns:1fr 340px;gap:16px;height:670px">
+          <div class="card" style="position:relative;height:670px;padding:15px 0"><div id="tk-line"><div id="tk-fill"></div></div><div id="tk-steps"></div></div>
+          <div>
+            <div class="card" id="tk-eta" data-in=".6" style="height:400px;padding-top:34px"><div class="lbl">Time remaining</div><div class="n" id="tk-n">20</div><div class="sub" style="margin-top:0;font-size:26px">minutes</div>
+              <div class="meter" style="margin-top:20px"><i id="tk-m"></i></div><div class="sub" style="font-size:20px;margin-top:12px">Report expected <b class="mono" style="color:var(--ink)">10:38</b></div></div>
+            <div class="card" data-in="3.2" style="margin-top:16px;padding:24px 22px;height:254px"><div class="lbl" style="color:var(--accent)">Predicted from</div>
+              <div class="fx" style="margin-top:14px;font-size:23px;font-family:var(--text)" data-in="3.6"><span class="tag t-green">✓</span>Analyser load</div>
+              <div class="fx" style="margin-top:10px;font-size:23px;font-family:var(--text)" data-in="3.9"><span class="tag t-green">✓</span>Batch queue</div>
+              <div class="fx" style="margin-top:10px;font-size:23px;font-family:var(--text)" data-in="4.2"><span class="tag t-green">✓</span>Reagent stock</div>
+            </div>
+          </div>
+        </div>
+        <div class="guard" data-in="5.2" style="margin-top:16px;height:92px;font-size:25px"><svg class="ico" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.500"/><path d="M12 7v5l3 2"/></svg><span>Every ward sees this. <b>No phone call to the lab.</b></span></div>
+        <div class="g3" style="margin-top:14px">
+          <div class="card fx" data-in="6.0" style="height:84px;padding:0 18px;font-size:22px;font-family:var(--text)"><span class="tag t-green">●</span>Emergency desk</div>
+          <div class="card fx" data-in="6.15" style="height:84px;padding:0 18px;font-size:22px;font-family:var(--text)"><span class="tag t-green">●</span>Nursing station</div>
+          <div class="card fx" data-in="6.3" style="height:84px;padding:0 18px;font-size:22px;font-family:var(--text)"><span class="tag t-green">●</span>Doctor’s phone</div>
+        </div>
+      </div>
+
+      <!-- 6 Smart retesting -->
+      <div class="scr" id="s-rt">
+        <div class="hd" data-in="0"><div><h2 class="st">Smart Retesting</h2><div class="sub">Rules from hospital-approved protocols</div></div></div>
+        <div class="lbl" data-in=".3">Due for recheck</div>
+        <div id="rt-list"></div>
+        <div class="lbl" data-in="3.0" style="margin-top:24px;color:var(--red)">Duplicate order caught</div>
+        <div class="card" data-in="3.3" style="margin-top:14px;padding:22px 26px;border-color:hsl(4 88% 70% / .5)">
+          <div class="fx"><div><h4 style="font-size:28px">Ward 3A-07 · HbA1c</h4><p class="sub" style="margin-top:4px">Ordered again today. Last reported 12 days ago.</p></div><span class="tag t-red sp" data-pop="4.6">Stopped before collection</span></div>
+          <div class="meter" style="margin-top:18px;--c:var(--red)"><i data-grow=".133" data-at="3.8"></i></div>
+          <div class="fx" style="margin-top:10px;font-size:20px;color:var(--muted);font-family:var(--text)"><span>Day 12</span><span class="sp">Minimum retest interval: 90 days</span></div>
+        </div>
+        <div class="g2" style="margin-top:16px">
+          <div class="card kpi" data-in="5.4"><i>Rechecks done on time</i><b style="color:var(--green)" data-count="96" data-suf="%" data-at="5.5">0</b></div>
+          <div class="card kpi" data-in="5.55"><i>Duplicates avoided this month</i><b data-count="214" data-at="5.65">0</b></div>
+        </div>
+      </div>
+
+      <!-- 7 Axon validation -->
+      <div class="scr" id="s-ax">
+        <div id="ax-pipe" data-in=".1">
+          <svg width="940" height="120" viewBox="0 0 940 120" style="position:absolute;left:0;top:0"><path d="M250 60H345M595 60H690" stroke="hsl(250 92% 76% / .6)" stroke-width="3" stroke-dasharray="3 10" stroke-linecap="round"/><circle id="axd0" r="8" cy="60" fill="hsl(250 100% 86%)"/><circle id="axd1" r="8" cy="60" fill="hsl(250 100% 86%)"/><circle id="axd2" r="8" cy="60" fill="hsl(250 100% 86%)"/><circle id="axd3" r="8" cy="60" fill="hsl(250 100% 86%)"/></svg>
+          <div class="card pn" style="left:0"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M7 10h6M7 14h3M17 10v5"/></svg>Analysers</div>
+          <div class="card pn" style="left:345px;border-color:hsl(250 92% 76% / .8);background:hsl(250 40% 16%)"><svg width="50" height="50" viewBox="0 0 32 32"><use href="#axon-mark"/></svg>Axon</div>
+          <div class="card pn" style="left:690px"><svg width="64" height="30" viewBox="0 0 400 140"><use href="#inf"/></svg>Infinity</div>
+        </div>
+        <div class="card fx" data-in=".8" style="margin-top:14px;height:104px;padding:0 24px"><div><div class="mono" style="font-size:28px;font-weight:700">S-2412-0457</div><div class="sub" style="margin-top:2px">CBC · Ward 2B-04 · F 34</div></div>
+          <div class="sp stack"><span class="tag t-acc" data-out="6.0" style="font-size:22px;justify-self:end">Checking…</span><span class="tag t-red" data-in="6.0" style="font-size:22px;justify-self:end">Held for review</span></div></div>
+        <div class="g2" id="ax-checks" style="margin-top:14px;gap:10px"></div>
+        <div class="ban" data-in="6.0" style="margin-top:12px"><svg class="ico" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="hsl(4 88% 70%)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg><span><b>Hb fell from 13.5 to 7.2 g/dL in 24 hours.</b> Not released. Sent to the central pathologist.</span></div>
+        <div class="g3" style="margin-top:12px">
+          <div class="card kpi" data-in="7.0" style="padding:12px 20px"><i>Results today</i><b style="font-size:44px" data-count="1842" data-at="7.1">0</b></div>
+          <div class="card kpi" data-in="7.15" style="padding:12px 20px"><i>Auto-released</i><b style="font-size:44px;color:var(--green)" data-count="84" data-suf="%" data-at="7.25">0</b></div>
+          <div class="card kpi" data-in="7.3" style="padding:12px 20px"><i>To pathologist</i><b style="font-size:44px;color:var(--amber)" data-count="16" data-suf="%" data-at="7.4">0</b></div>
+        </div>
+      </div>
+
+      <!-- 8 Quality -->
+      <div class="scr" id="s-qc">
+        <div class="hd" data-in="0"><div><h2 class="st">Digital Quality</h2><div class="sub">Internal QC · Glucose · December</div></div><span class="tag t-acc sp" style="font-size:20px">NABL · NABH records</span></div>
+        <div class="card lj" data-in=".2"><div class="cap2"><b>Level 1</b><span>Mean 92.0</span><span>SD 2.4</span><span>CV 2.6%</span><span>N 24</span></div><svg id="lj1" width="900" height="268" viewBox="0 0 900 268"></svg></div>
+        <div id="wg"><span class="lbl" style="margin-right:6px" data-in="3.3">Westgard</span><span class="tag t-mute">1-2s</span><span class="tag t-mute">1-3s</span><span class="tag t-mute">2-2s</span><span class="tag t-mute">R-4s</span><span class="tag t-mute">4-1s</span><span class="tag t-mute">10x</span></div>
+        <div class="g2" id="qc-mods" style="margin-top:14px;gap:12px"></div>
+        <div class="guard" data-in="6.3" style="margin-top:14px;height:66px"><svg class="ico" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span>Quality indicator report, ready to export for the audit.</span></div>
+      </div>
+
+      <!-- 9 Infection surveillance -->
+      <div class="scr" id="s-if">
+        <div class="hd" data-in="0"><div><h2 class="st">Infection Surveillance</h2><div class="sub">For the Hospital Infection Control Committee</div></div></div>
+        <div class="ban" data-in=".4" style="height:122px"><svg class="ico" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="hsl(4 88% 70%)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5M5 5l3.500 3.500M15.500 15.500L19 19M19 5l-3.500 3.500M8.500 15.500L5 19"/></svg><span><b>Positive blood culture · ICU 11.</b> Gram-negative bacilli. Clinician informed in 6 minutes.</span></div>
+        <div class="card" data-in="1.0" style="margin-top:14px;padding:16px 0 14px">
+          <div class="fx" style="padding:0 24px;height:44px"><b style="font-size:26px">Antibiogram · <i>E. coli</i></b><span class="sub sp" style="margin:0;font-size:20px">% susceptible · 212 isolates</span></div>
+          <div id="if-bars"></div>
+        </div>
+        <div class="ban am" data-in="4.2" style="margin-top:14px;height:122px"><svg class="ico" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="hsl(38 94% 64%)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="7" r="3"/><circle cx="18" cy="7" r="3"/><circle cx="12" cy="17" r="3"/><path d="M8.500 8.500l2 6M15.500 8.500l-2 6M9 7h6"/></svg><span><b>Possible cluster · Ward 4B.</b> 3 carbapenem-resistant <i>Klebsiella</i> isolates in 7 days.</span></div>
+        <div class="g3" style="margin-top:14px">
+          <div class="card kpi" data-in="5.3" style="padding:12px 20px"><i>MDR organisms, month</i><b style="font-size:44px;color:var(--amber)" data-count="14" data-at="5.4">0</b></div>
+          <div class="card kpi" data-in="5.45" style="padding:12px 20px"><i>Culture contamination</i><b style="font-size:44px" data-count="2.1" data-dec="1" data-suf="%" data-at="5.55">0</b></div>
+          <div class="card kpi" data-in="5.6" style="padding:12px 20px"><i>Wards tracked</i><b style="font-size:44px" data-count="9" data-at="5.7">0</b></div>
+        </div>
+        <div class="sub" data-in="6.2" style="font-size:19px;margin-top:10px;text-align:center">Simulated susceptibility data. Not for antibiotic selection.</div>
+      </div>
+
+      <!-- 10 Inventory -->
+      <div class="scr" id="s-iv">
+        <div class="hd" data-in="0"><div><h2 class="st">Reagent Forecast</h2><div class="sub">From consumption and expected workload</div></div></div>
+        <div class="card" style="padding:6px 0" id="iv-rows"></div>
+        <div class="aicard" data-in="2.6" style="margin-top:14px;padding:20px 26px">
+          <div class="ttl"><svg class="ico" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>RECOMMENDED</div>
+          <div class="txt" style="min-height:78px;font-size:27px" data-type data-at="3.0" data-dur="1.6">Troponin I will run out in <b>4 days</b> at this workload. Order <b>2 kits</b> today.</div>
+        </div>
+        <div class="card fx" data-in="5.0" style="margin-top:14px;height:98px;padding:0 24px"><div><b style="font-size:25px">PCT kit · lot 2291</b><div class="sub" style="margin-top:2px;font-size:21px">Expires in 9 days, 34 tests unused</div></div><span class="tag t-amber sp" style="font-size:19px">Transfer to City Hospital lab</span></div>
+        <div class="card" data-in="5.8" style="margin-top:14px;padding:16px 24px;height:150px">
+          <div class="fx"><div><div class="lbl">True cost per reported test · Troponin I</div>
+            <div class="chips" style="margin-top:14px"><span class="tag t-mute" style="font-size:19px">Kit ₹142</span><span class="tag t-mute" style="font-size:19px">Calibrators ₹11</span><span class="tag t-mute" style="font-size:19px">Controls ₹14</span><span class="tag t-mute" style="font-size:19px">Repeats ₹9</span><span class="tag t-mute" style="font-size:19px">Wastage ₹10</span></div></div>
+            <b class="sp" style="font-size:64px;font-weight:750;letter-spacing:-.03em;color:var(--accent)" data-count="186" data-pre="₹" data-at="6.0">0</b></div>
+        </div>
+      </div>
+
+      <!-- 11 Management -->
+      <div class="scr" id="s-mg">
+        <div class="hd" data-in="0"><div><h2 class="st">Hospital Management</h2><div class="sub">200-bed hospital · December</div></div><span class="tag t-acc sp" style="font-size:20px">Open to the hospital</span></div>
+        <div class="card" data-in=".3" style="height:160px;padding:18px 26px;position:relative;overflow:hidden;background:linear-gradient(120deg,hsl(205 30% 10.5%),hsl(var(--h) 46% 14%))">
+          <svg id="mg-sp" width="470" height="160" viewBox="0 0 470 160" style="position:absolute;right:0;top:0"></svg>
+          <div class="lbl">Lab revenue</div><div class="big" style="font-size:74px;margin-top:4px"><span data-count="42.8" data-dec="1" data-pre="₹" data-suf="L" data-at=".5" data-dur="1.6">0</span></div>
+          <span class="tag t-green" data-pop="1.9" style="position:absolute;left:300px;top:76px">↑ 12% vs last month</span>
+        </div>
+        <div class="g3" id="mg-kpi" style="margin-top:14px"></div>
+        <div class="card" data-in="3.4" style="margin-top:14px;padding:14px 0 12px"><div class="fx" style="padding:0 24px;height:40px"><b style="font-size:25px">Revenue by department</b><span class="sub sp" style="margin:0;font-size:20px">₹ lakh</span></div><div id="mg-bars"></div></div>
+        <div class="chips" id="mg-chips" style="margin-top:14px"></div>
+      </div>
+
+      <!-- 12 Departments -->
+      <div class="scr" id="s-dp">
+        <div class="hd" data-in="0"><div><h2 class="st">Department Views</h2><div class="sub">One record, shaped for each team</div></div></div>
+        <div class="g2" id="dp-grid"></div>
+      </div>
+
+      <div id="ripple"></div>
+      <svg id="cursor" viewBox="0 0 32 32"><path d="M5 3l5.2 23.5 5.1-8.4 9.7-1.2z" fill="#fff" stroke="#0a1a20" stroke-width="2" stroke-linejoin="round"/></svg>
+    </div>
+  </div>
+
+  <!-- Architecture -->
+  <div class="full" id="arch">
+    <svg id="ar-w" class="full" viewBox="0 0 1080 1920"></svg>
+    <div class="an" id="ar1" style="left:60px;top:630px;width:460px;height:140px"><h3>Lab analysers</h3><p>Instrument data</p></div>
+    <div class="an" id="ar2" style="left:560px;top:630px;width:460px;height:140px"><h3>Hospital HIS</h3><p>Patient clinical data</p></div>
+    <div class="an" id="ar3" style="left:60px;top:850px;width:960px;height:150px"><div class="fx" style="gap:20px"><svg width="120" height="56" viewBox="0 0 400 140"><use href="#inf"/></svg><div style="text-align:left"><h3>Infinity LIS</h3><p>One patient and diagnostic record</p></div><div class="fx" style="margin-left:28px;gap:10px;font-size:22px;color:hsl(250 100% 88%);font-weight:650"><svg width="44" height="44" viewBox="0 0 32 32"><use href="#axon-mark"/></svg>Axon<br>validation</div></div></div>
+    <div class="an hot" id="ar4" style="left:60px;top:1080px;width:960px;height:200px"><h3 style="font-size:40px">Infinity Intelligence Engine</h3><div class="pills" style="margin-top:18px;padding:0"><span>Clinical rules</span><span>Predictive analytics</span><span>Generative AI</span></div></div>
+    <div id="ar-outs"></div>
+    <div id="ar-note"><b>Alerts, AKI staging and report release run on validated rules.</b> Generative AI writes the summaries and answers questions.</div>
+  </div>
+
+  <!-- Hook -->
+  <div class="full" id="hook">
+    <div class="ctr" id="hk1" style="top:300px;padding:0 80px;font-size:46px;line-height:1.22;font-weight:600;color:var(--muted);text-wrap:balance">Most labs offer a hospital instruments, reagents and manpower.</div>
+    <div class="ctr tagl" id="hk2" style="top:520px;font-size:84px">Noble Infinity adds <em>clinical intelligence.</em></div>
+    <div id="hk-rows"></div>
+  </div>
+
+  <!-- Intro -->
+  <div class="full" id="intro">
+    <img class="nlogo" id="i-logo" src="img/noble.png" style="top:210px" decoding="sync">
+    <svg id="i-inf" width="640" height="256" viewBox="40 40 400 160" style="position:absolute;left:220px;top:520px;overflow:visible">
+      <defs><linearGradient id="mk" x1="0" y1="0" x2="480" y2="240" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#22d3ee"/><stop offset="50%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#3b82f6"/></linearGradient>
+        <filter id="glowf" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="9"/></filter></defs>
+      <path id="i-glow" d="M60,120 C60,58 170,58 240,120 C310,182 420,182 420,120" stroke="url(#mk)" stroke-width="18" stroke-linecap="round" fill="none" filter="url(#glowf)" opacity=".7"/>
+      <path id="i-rung" d="M96,92 L96,148 M132,78 L132,162 M168,92 L168,148 M312,92 L312,148 M348,78 L348,162 M384,92 L384,148" stroke="rgba(45,212,191,.42)" stroke-width="7" stroke-linecap="round"/>
+      <path id="i-back" d="M60,120 C60,182 170,182 240,120 C310,58 420,58 420,120" stroke="rgba(45,212,191,.45)" stroke-width="14" stroke-linecap="round" fill="none"/>
+      <path id="i-front" d="M60,120 C60,58 170,58 240,120 C310,182 420,182 420,120" stroke="url(#mk)" stroke-width="14" stroke-linecap="round" fill="none"/>
+    </svg>
+    <div class="ctr wm" id="i-wm" style="top:850px">NOBLE <span>INFINITY</span></div>
+    <div class="ctr kick" id="i-kick" style="top:1000px">AI-Powered Hospital Laboratory Management</div>
+    <div class="ctr tagl" id="i-tag" style="top:1180px;font-size:60px;padding:0">Beyond reporting.<br><em>Towards intelligent patient care.</em></div>
+    <div class="ctr pills" id="i-pills" style="top:1420px"><span>Clinical Intelligence</span><span>Laboratory Excellence</span><span>Management Transparency</span></div>
+    <div class="ctr tech" id="i-tech" style="top:1730px">Technology by <img src="img/stellar.svg" decoding="sync"></div>
+  </div>
+
+  <!-- Outro -->
+  <div class="full" id="outro">
+    <img class="nlogo" id="o-logo" src="img/noble.png" style="top:200px" decoding="sync">
+    <svg id="o-inf" width="420" height="168" viewBox="0 0 400 140" style="position:absolute;left:330px;top:500px"><use href="#inf"/></svg>
+    <div class="ctr wm" id="o-wm" style="top:720px">NOBLE <span>INFINITY</span></div>
+    <div class="ctr kick" id="o-kick" style="top:866px">AI-Powered Hospital Laboratory Management</div>
+    <div class="ctr tagl" id="o-tag" style="top:990px;font-size:58px;padding:0">Beyond reporting.<br><em>Towards intelligent patient care.</em></div>
+    <div class="ctr pills" id="o-pills" style="top:1220px"></div>
+    <div class="ctr tech" id="o-tech" style="top:1640px">Technology by <img src="img/stellar.svg" decoding="sync"></div>
+    <div class="ctr" id="o-note" style="top:1760px;font-size:22px;color:hsl(200 14% 71% / .8);font-family:var(--text)">Concept demonstration. All patient and hospital data shown is simulated.</div>
+  </div>
+
+  <div id="foot"><svg width="58" height="26" viewBox="0 0 400 140"><use href="#inf"/></svg><b>Noble Infinity</b><span>· simulated data for demonstration</span></div>
+</div>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs><linearGradient id="mk2" x1="0" y1="0" x2="480" y2="240" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#22d3ee"/><stop offset="50%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#3b82f6"/></linearGradient></defs>
+  <symbol id="inf" viewBox="40 50 400 140">
+    <path d="M96,92 L96,148 M132,78 L132,162 M168,92 L168,148 M312,92 L312,148 M348,78 L348,162 M384,92 L384,148" stroke="rgba(45,212,191,.42)" stroke-width="7" stroke-linecap="round"/>
+    <path d="M60,120 C60,182 170,182 240,120 C310,58 420,58 420,120" stroke="rgba(45,212,191,.45)" stroke-width="14" stroke-linecap="round" fill="none"/>
+    <path d="M60,120 C60,58 170,58 240,120 C310,182 420,182 420,120" stroke="url(#mk2)" stroke-width="14" stroke-linecap="round" fill="none"/>
+  </symbol>
+  <symbol id="axon-mark" viewBox="0 0 32 32">
+    <rect width="32" height="32" rx="9" fill="hsl(250 92% 76%)"/>
+    <g fill="none" stroke="hsl(250 60% 14%)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 16h6.5"/><path d="M19 16l4.5-5.5M19 16h5.5M19 16l4.5 5.5"/></g>
+    <circle cx="9.5" cy="16" r="3.6" fill="hsl(250 60% 14%)"/>
+    <g fill="hsl(250 60% 14%)"><circle cx="24" cy="9.8" r="1.5"/><circle cx="25.4" cy="16" r="1.5"/><circle cx="24" cy="22.2" r="1.5"/></g>
+  </symbol>
+</svg>
+
+<script>
+const $ = (id) => document.getElementById(id)
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v))
+const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+const out = (t) => 1 - Math.pow(1 - clamp(t), 3)
+const back = (t) => { t = clamp(t); const c = 1.70158; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2) }
+const seg = (t, a, b) => clamp((t - a) / (b - a))
+const lerp = (a, b, k) => a + (b - a) * k
+const enter = (t, at, d = .6) => out(seg(t, at, at + d))
+function track(keys, t, fn = ease) {
+  if (t <= keys[0][0]) return keys[0][1]
+  for (let i = 1; i < keys.length; i++) {
+    if (t <= keys[i][0]) { const [t0, v0] = keys[i - 1], [t1, v1] = keys[i]; const k = fn(seg(t, t0, t1)); return v0.map((v, j) => lerp(v, v1[j], k)) }
+  }
+  return keys[keys.length - 1][1]
+}
+function show(el, o, y = 0, s = 1) {
+  el.style.opacity = o
+  el.style.visibility = o <= 0.001 ? 'hidden' : 'visible'
+  el.style.transform = `translateY(${y}px) scale(${s})`
+}
+const rise = (el, k, dy = 30) => show(el, k, (1 - k) * dy)
+const fmt = (v, d = 0) => v.toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d })
+const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="hsl(148 54% 60%)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="hsl(148 54% 60% / .14)"/><path d="M7.500 12.500l3 3 6-6.500"/></svg>'
+const CROSS = '<svg viewBox="0 0 24 24" fill="none" stroke="hsl(4 88% 70%)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="hsl(4 88% 70% / .16)"/><path d="M8.500 8.500l7 7M15.500 8.500l-7 7"/></svg>'
+const SPIN = '<svg viewBox="0 0 24 24" fill="none" stroke="hsl(250 92% 76%)" stroke-width="2.6" stroke-linecap="round"><circle cx="12" cy="12" r="9" stroke-opacity=".22"/><path d="M12 3a9 9 0 0 1 9 9"/></svg>'
+
+const END = 126
+const T = { hook: 5, icu: 10, aki: 20, mr: 30, ai: 38, tk: 46, rt: 54, ax: 62, qc: 72, inf: 80, iv: 88, mg: 96, dp: 106, arch: 112, outro: 118 }
+const SCENES = [
+  { id: 's-icu', a: T.icu, b: T.aki, bar: 'ICU', chip: 'ICU COMMAND CENTRE', h: 'A critical result cannot go unseen.', p: 'Sent to the doctor and the nurse, sounded at the station, and escalated until someone acknowledges.' },
+  { id: 's-aki', a: T.aki, b: T.mr, bar: 'Early warning', chip: 'AI EARLY WARNING', h: 'It spots the decline before a value turns critical.', p: 'Results are read as a trend against clinical rules. Here, a kidney injury in the making.' },
+  { id: 's-mr', a: T.mr, b: T.ai, bar: 'Morning rounds', chip: 'DAILY SUMMARY', h: 'Every patient’s labs, summarised before rounds.', p: 'Yesterday against today: what is improving, what needs attention, what is still pending.' },
+  { id: 's-ai', a: T.ai, b: T.tk, bar: 'Assistant', chip: 'AI ASSISTANT', h: 'Ask the lab. Get the answer with its source.', p: 'A patient-aware assistant inside the HIS that reads only verified reports.' },
+  { id: 's-tk', a: T.tk, b: T.rt, bar: 'Sample tracking', chip: 'PREDICTIVE TAT', h: 'Track a sample like a parcel.', p: 'Every ward sees where the sample is and when the report will be ready.' },
+  { id: 's-rt', a: T.rt, b: T.ax, bar: 'Retesting', chip: 'SMART RETESTING', h: 'The right test at the right time. Never twice.', p: 'Recheck reminders follow hospital protocols. Duplicate orders are caught before collection.' },
+  { id: 's-ax', a: T.ax, b: T.qc, bar: 'Axon · validation', chip: 'AXON VALIDATION', h: 'Every result is checked before release.', p: 'Axon runs ten checks on each report. Routine results release themselves; doubtful ones go to a pathologist.' },
+  { id: 's-qc', a: T.qc, b: T.inf, bar: 'Quality', chip: 'DIGITAL QUALITY', h: 'NABL and NABH records that keep themselves.', p: 'LJ charts, Westgard rules, EQAS, calibration and CAPA, logged as the work happens.' },
+  { id: 's-if', a: T.inf, b: T.iv, bar: 'Infection control', chip: 'INFECTION SURVEILLANCE', h: 'Infection control sees it first.', p: 'Positive cultures, resistant organisms and ward clusters, flagged as they emerge.' },
+  { id: 's-iv', a: T.iv, b: T.mg, bar: 'Inventory', chip: 'PREDICTIVE INVENTORY', h: 'Knows when a reagent will run out.', p: 'Forecasts stock and expiry, and counts the true cost of every reported test.' },
+  { id: 's-mg', a: T.mg, b: T.dp, bar: 'Management', chip: 'MANAGEMENT DASHBOARD', h: 'The whole laboratory, open to management.', p: 'Revenue, turnaround, quality and uptime on one screen, at any time.' },
+  { id: 's-dp', a: T.dp, b: T.arch, bar: 'Departments', chip: 'DEPARTMENT VIEWS', h: 'A view built for each department.', p: 'The same verified data, shaped for the team using it.' }
+]
+const ARCHCAP = { a: T.arch, b: T.outro, chip: 'ARCHITECTURE', h: 'Fits the hospital you already have.', p: 'Speaks HL7 v2, FHIR and hospital APIs. The HIS stays as it is.' }
+const CLICK = 16.0
+
+$('progress').innerHTML = SCENES.map(() => '<i><b></b></i>').join('')
+const bars = [...document.querySelectorAll('#progress b')]
+
+// ---- ICU --------------------------------------------------------------------------
+const ICU = [
+  ['ICU 02', 'Potassium', '<b style="color:var(--red)">6.8</b> mmol/L', null],
+  ['ICU 04', 'Lactate', '<b style="color:var(--red)">5.2</b> mmol/L', '<span class="tag t-amber">Escalated</span>'],
+  ['ICU 07', 'Platelets', '<b style="color:var(--red)">18,000</b> /µL', '<span class="tag t-green">Acknowledged</span>'],
+  ['ICU 09', 'Creatinine', '0.9 → <b style="color:var(--amber)">1.5</b> mg/dL', '<span class="tag t-amber">Trend alert</span>'],
+  ['ICU 11', 'Blood culture', '<span style="color:var(--muted)">Processing</span>', '<span class="tag t-mute">Pending</span>']
+]
+$('icu-rows').innerHTML = ICU.map(([b, i, r, s], k) => `<div class="trow" id="icu${k}" data-in="${.6 + k * .2}"><span class="bed">${b}</span><span>${i}</span><span>${r}</span>${s ? `<span>${s}</span>` : `<span class="stack"><span class="tag t-red mono" id="icu-wait" data-out="4" style="justify-self:start">Waiting 14:40</span><span class="tag t-red" data-in="4" data-out="6" style="justify-self:start;background:hsl(4 80% 50%);color:#fff">Escalated to consultant</span><span class="tag t-green" data-in="6.02" style="justify-self:start">Acknowledged</span></span>`}</div>`).join('')
+
+// ---- AKI chart ----------------------------------------------------------------------
+const AKI = [[-48, 0.8], [-36, 0.8], [-24, 0.9], [-12, 1.2], [0, 1.5]]
+{
+  const W = 910, x0 = 70, x1 = 850, yTop = 22, yBot = 250, vMin = 0.4, vMax = 3.2
+  const y = (v) => yBot - (v - vMin) / (vMax - vMin) * (yBot - yTop), x = (h) => x0 + 40 + (h + 48) / 48 * (x1 - x0 - 80)
+  let s = `<rect x="${x0}" y="${y(1.2)}" width="${x1 - x0}" height="${y(0.6) - y(1.2)}" fill="hsl(148 54% 60% / .1)" rx="6"/><text x="${x1 - 10}" y="${y(0.6) - 9}" text-anchor="end" font-size="16" fill="hsl(148 40% 66%)" font-family="Segoe UI">Reference range 0.6 – 1.2</text>`
+  for (const v of [0.5, 1, 1.5, 2, 2.5, 3]) s += `<line x1="${x0}" x2="${x1}" y1="${y(v)}" y2="${y(v)}" stroke="hsl(200 22% 60% / .14)" stroke-width="1"/><text x="${x0 - 12}" y="${y(v) + 6}" text-anchor="end" font-size="17" fill="hsl(200 14% 66%)" font-family="Segoe UI">${v.toFixed(1)}</text>`
+  s += `<line x1="${x0}" x2="${x1}" y1="${y(3)}" y2="${y(3)}" stroke="hsl(4 88% 70% / .8)" stroke-width="2" stroke-dasharray="7 7"/><text x="${x0 + 10}" y="${y(3) + 24}" font-size="17" font-weight="650" fill="hsl(4 88% 72%)" font-family="Segoe UI">Critical limit 3.0 mg/dL</text>`
+  for (const [h] of AKI) s += `<text x="${x(h)}" y="282" text-anchor="middle" font-size="17" fill="hsl(200 14% 62%)" font-family="Segoe UI">${h ? h + ' h' : 'Now'}</text>`
+  s += `<path id="aki-p" d="${AKI.map(([h, v], i) => `${i ? 'L' : 'M'}${x(h).toFixed(1)} ${y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="hsl(38 94% 62%)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`
+  AKI.forEach(([h, v], i) => {
+    const last = i === AKI.length - 1
+    if (last) s += `<circle id="aki-ring" cx="${x(h)}" cy="${y(v)}" r="14" fill="none" stroke="hsl(38 94% 64%)" stroke-width="3"/>`
+    s += `<g id="aki-d${i}"><circle cx="${x(h)}" cy="${y(v)}" r="${last ? 10 : 8}" fill="${v > 1.2 ? 'hsl(38 94% 62%)' : 'hsl(148 54% 60%)'}" stroke="hsl(205 30% 10.5%)" stroke-width="3"/><text x="${x(h)}" y="${y(v) - (last ? 32 : 20)}" text-anchor="middle" font-size="${last ? 26 : 21}" font-weight="700" fill="hsl(195 30% 95%)" font-family="Segoe UI">${v.toFixed(1)}</text></g>`
+  })
+  $('aki-ch').innerHTML = s
+}
+$('aki-chips').innerHTML = ['Sepsis', 'Acute blood loss', 'Cardiac injury', 'DIC', 'Liver dysfunction', 'Electrolyte imbalance', 'Febrile neutropenia', 'Metabolic acidosis'].map((x, i) => `<span class="tag t-mute" data-pop="${8.25 + i * .1}">${x}</span>`).join('')
+
+// ---- Morning rounds -----------------------------------------------------------------
+const MR = [['Hb', 'g/dL', '10.2', '9.8', '↓', 'Slight fall', 'mute'], ['TLC', '/µL', '18,500', '12,200', '↓', 'Improving', 'green'], ['Platelets', '/µL', '95,000', '1,15,000', '↑', 'Improving', 'green'], ['CRP', 'mg/L', '185', '96', '↓', 'Improving', 'green'], ['Creatinine', 'mg/dL', '1.2', '1.8', '↑', 'Needs attention', 'amber'], ['Lactate', 'mmol/L', '4.2', '1.9', '↓', 'Improving', 'green']]
+$('mr-rows').innerHTML = MR.map(([n, u, a, b, ar, w, c], i) => `<div class="trow" data-in="${.4 + i * .18}"><span><b>${n}</b><small>${u}</small></span><span>${a}</span><span><b ${c === 'amber' ? 'style="color:var(--amber)"' : ''}>${b}</b></span><span><span class="tag t-${c}" style="font-size:19px">${ar} ${w}</span></span></div>`).join('')
+
+$('ai-chips').innerHTML = ['Is renal function deteriorating?', 'Who has pending blood cultures?', 'Compare today’s ABG with the last', 'What changed overnight?'].map((x, i) => `<span class="tag t-mute" style="font-size:23px;padding:8px 16px 9px" data-pop="${4.7 + i * .18}">${x}</span>`).join('')
+
+// ---- Sample tracking ----------------------------------------------------------------
+const STEPS = [['Test ordered', '10:02', .5], ['Sample collected', '10:07', 1.1], ['Received in laboratory', '10:12', 1.7], ['Analysis in progress', '10:18', 2.3], ['Report expected', '10:38', 99]]
+$('tk-steps').innerHTML = STEPS.map(([n, tm], i) => `<div class="step" id="tk${i}"><div class="dot"></div><h4>${n}</h4><p>${tm}</p></div>`).join('')
+
+// ---- Retesting ----------------------------------------------------------------------
+const CLOCK = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="hsl(38 94% 64%)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.500"/><path d="M12 7v5l3 2"/></svg>'
+$('rt-list').innerHTML = [['ICU 02 · Potassium', 'Under correction. Recheck 2 hours after the dose.', 'Due 12:55'], ['ICU 09 · Creatinine', 'Suspected AKI. Repeat within 24 hours.', 'Due tomorrow 06:00'], ['CCU 03 · Troponin I', 'Serial sample at 3 hours, cardiac protocol.', 'Due 13:05']]
+  .map(([a, b, c], i) => `<div class="card rt" data-in="${.5 + i * .3}"><div class="ic">${CLOCK}</div><div><h4>${a}</h4><p>${b}</p></div><span class="tag t-amber" data-pop="${1.5 + i * .3}">${c}</span></div>`).join('')
+
+// ---- Axon checks --------------------------------------------------------------------
+const CHECKS = [['QC status', 'Run in control'], ['Instrument flags', 'None raised'], ['Age-specific range', 'Adult female'], ['Cross-parameter fit', 'RBC, Hb, HCT agree'], ['Haemolysis', 'No interference'], ['EDTA contamination', 'Pattern absent'], ['IV fluid dilution', 'Pattern absent'], ['MCHC plausibility', '33.1 g/dL'], ['Patient identity', 'Consistent history'], ['Delta check', 'Hb 13.5 → 7.2 g/dL']]
+const ckAt = (i) => 1.5 + i * .42
+$('ax-checks').innerHTML = CHECKS.map(([a, b], i) => `<div class="card ck" id="ck${i}" data-in="${1.2 + i * .05}"><div class="stt"><div id="ckw${i}">${SPIN}</div><div id="ckd${i}">${i === 9 ? CROSS : CHECK}</div></div><div><b>${a}</b><small id="cks${i}">${b}</small></div></div>`).join('')
+
+// ---- LJ chart -----------------------------------------------------------------------
+const L1 = [0.3, -0.6, 0.9, -0.2, 0.5, -1.1, 0.2, 0.8, -0.4, -0.9, 0.4, 1.2, -0.3, 0.1, -0.7, 0.6, 1.4, -0.2, 3.3, 0.2, -0.5, 0.7, -0.1, 0.4]
+function ljChart(id, data, mean, sd, dec) {
+  const H = 268, x0 = 78, x1 = 812, yM = 122, perSd = 31
+  const y = (s) => yM - s * perSd, x = (i) => x0 + 14 + i * (x1 - x0 - 28) / (data.length - 1)
+  const lineCol = { 0: 'hsl(195 30% 95% / .85)', 1: 'hsl(148 54% 60% / .7)', 2: 'hsl(38 94% 64% / .75)', 3: 'hsl(4 88% 70% / .8)' }
+  const chipCol = { 0: ['hsl(195 30% 95%)', '#0a1a20'], 1: ['hsl(148 54% 50%)', '#06140c'], 2: ['hsl(38 94% 60%)', '#1c1202'], 3: ['hsl(4 80% 60%)', '#200605'] }
+  let s = ''
+  for (const k of [3, 2, 1, 0, -1, -2, -3]) {
+    const a = Math.abs(k)
+    s += `<line x1="${x0}" x2="${x1}" y1="${y(k)}" y2="${y(k)}" stroke="${lineCol[a]}" stroke-width="${k ? 1.6 : 2}" ${k ? 'stroke-dasharray="5 6"' : ''}/>`
+    s += `<text x="${x0 - 10}" y="${y(k) + 6}" text-anchor="end" font-size="17" fill="hsl(200 14% 70%)" font-family="Segoe UI">${(mean + k * sd).toFixed(dec)}</text>`
+    s += `<rect x="${x1 + 10}" y="${y(k) - 12}" width="68" height="24" rx="6" fill="${chipCol[a][0]}"/><text x="${x1 + 44}" y="${y(k) + 6}" text-anchor="middle" font-size="15" font-weight="700" fill="${chipCol[a][1]}" font-family="Segoe UI">${k ? (k > 0 ? '+' : '−') + a + 'SD' : 'Mean'}</text>`
+  }
+  for (const [i, lab] of [[0, '01'], [5, '06'], [11, '12'], [17, '18'], [23, '24']]) s += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="16" fill="hsl(200 14% 62%)" font-family="Segoe UI">${lab} Dec</text>`
+  s += `<path id="${id}p" d="${data.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="hsl(190 90% 62%)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`
+  data.forEach((v, i) => {
+    const a = Math.abs(v), c = a > 3 ? 'hsl(4 88% 66%)' : a > 2 ? 'hsl(38 94% 62%)' : 'hsl(148 54% 60%)'
+    if (a > 2) s += `<circle id="${id}r${i}" cx="${x(i)}" cy="${y(v)}" r="16" fill="none" stroke="${c}" stroke-width="3"/>`
+    s += `<circle id="${id}d${i}" cx="${x(i)}" cy="${y(v)}" r="${a > 2 ? 8 : 6}" fill="${c}" stroke="hsl(205 30% 10.5%)" stroke-width="2"/>`
+    if (a > 2) s += `<g id="${id}t${i}"><rect x="${x(i) - 138}" y="${y(v) - 15}" width="112" height="30" rx="8" fill="${c}"/><text x="${x(i) - 82}" y="${y(v) + 7}" text-anchor="middle" font-size="18" font-weight="800" fill="#15080a" font-family="Cascadia Mono, Consolas">1-3s</text></g>`
+  })
+  $(id).innerHTML = s
+}
+ljChart('lj1', L1, 92.0, 2.4, 1)
+function ljDraw(id, data, k) {
+  const p = $(id + 'p')
+  p.style.strokeDashoffset = p.dataset.len * (1 - k)
+  data.forEach((v, i) => {
+    const at = i / (data.length - 1), on = back(seg(k, at - .005, at + .05))
+    const d = $(`${id}d${i}`); d.style.transformBox = 'fill-box'; d.style.transformOrigin = 'center'; d.style.transform = `scale(${on})`
+    const r = $(`${id}r${i}`), tg = $(`${id}t${i}`)
+    if (r) { const o = seg(k, at, at + .06); r.style.opacity = o; r.style.transformBox = 'fill-box'; r.style.transformOrigin = 'center'; r.style.transform = `scale(${lerp(2.2, 1, out(o))})`; tg.style.opacity = seg(k, at + .03, at + .09) }
+  })
+}
+$('qc-mods').innerHTML = [['IQC', '1 reject, action logged', 4], ['EQAS', 'Last cycle z-score 0.6', 148], ['Calibration', '2 due this week', 38], ['Maintenance', 'Preventive service done 12 Dec', 148], ['Reagent lots', 'New lot verified', 148], ['Sample rejection', '0.42%, root cause by ward', 148], ['Staff competency', '3 assessments due', 38], ['CAPA', '1 open, 14 closed', 38]]
+  .map(([a, b, h], i) => `<div class="card qm" data-in="${4.2 + i * .13}"><span class="d" style="--c:hsl(${h} 85% 64%)"></span><div><b>${a}</b><small>${b}</small></div></div>`).join('')
+
+// ---- Bars ---------------------------------------------------------------------------
+const barCol = (v) => v >= 75 ? 'var(--green)' : v >= 50 ? 'var(--amber)' : 'var(--red)'
+$('if-bars').innerHTML = [['Amikacin', 84], ['Meropenem', 79], ['Piperacillin-Tazobactam', 65], ['Ceftriaxone', 38], ['Ciprofloxacin', 29]]
+  .map(([n, v], i) => `<div class="brow" style="height:70px" data-in="${1.3 + i * .2}"><span>${n}</span><div class="meter" style="--c:${barCol(v)}"><i data-grow="${v / 100}" data-at="${1.5 + i * .2}"></i></div><b style="color:${barCol(v)}" data-count="${v}" data-suf="%" data-at="${1.5 + i * .2}" data-dur=".9">0</b></div>`).join('')
+$('iv-rows').innerHTML = [['Troponin I', 4, 'red'], ['CBC diluent', 11, 'amber'], ['TSH', 18, 'green'], ['Creatinine', 26, 'green']]
+  .map(([n, d, c], i) => `<div class="brow" style="height:102px;grid-template-columns:230px 1fr 190px${i ? ';border-top:1px solid var(--line)' : ''}" data-in="${.4 + i * .2}"><span style="font-weight:700">${n}</span><div class="meter" style="--c:var(--${c})"><i data-grow="${d / 30}" data-at="${.6 + i * .2}"></i></div><b style="color:var(--${c});font-size:25px"><span data-count="${d}" data-at="${.6 + i * .2}" data-dur=".9">0</span> days left</b></div>`).join('')
+$('mg-kpi').innerHTML = [['Investigations', '28450', 0, '', '↑ 8.2%'], ['Within target TAT', '97.2', 1, '%', ''], ['Sample rejection', '0.42', 2, '%', ''], ['Critical alerts acknowledged', '98.6', 1, '%', ''], ['Equipment uptime', '99.1', 1, '%', ''], ['Revenue per occupied bed', '890', 0, '', 'per day', '₹']]
+  .map(([n, v, d, s, x, p = ''], i) => `<div class="card kpi" style="height:118px;padding:12px 18px" data-in="${1.2 + i * .14}"><i style="font-size:18px;white-space:nowrap;overflow:hidden">${n}</i><b style="font-size:40px"><span data-count="${v}" data-dec="${d}" data-pre="${p}" data-suf="${s}" data-at="${1.3 + i * .14}">0</span> <small ${i === 5 ? 'style="color:var(--muted);font-weight:500"' : ''}>${x}</small></b></div>`).join('')
+$('mg-bars').innerHTML = [['Biochemistry', 16.2], ['Immunoassay', 9.1], ['Haematology', 8.4], ['Microbiology', 5.3], ['Histopathology', 3.8]]
+  .map(([n, v], i) => `<div class="brow" style="height:50px;grid-template-columns:230px 1fr 90px" data-in="${3.6 + i * .16}"><span>${n}</span><div class="meter"><i data-grow="${v / 16.2}" data-at="${3.8 + i * .16}" style="background:linear-gradient(90deg,#22d3ee,#3b82f6)"></i></div><b data-count="${v}" data-dec="1" data-at="${3.8 + i * .16}" data-dur=".9">0</b></div>`).join('')
+$('mg-chips').innerHTML = ['Consultant-wise utilisation', 'Package profitability', 'Outsourcing spend', 'Billing discrepancies'].map((x, i) => `<span class="tag t-mute" style="font-size:21px" data-pop="${6.4 + i * .15}">${x}</span>`).join('')
+{
+  const pts = [30, 28, 33, 31, 36, 35, 40, 38, 44, 47, 46, 52], w = 470, h = 160
+  const x = (i) => 20 + i * (w - 40) / (pts.length - 1), y = (v) => h - 22 - (v - 26) * 4
+  const d = pts.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' ')
+  $('mg-sp').innerHTML = `<defs><linearGradient id="ar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(174 72% 56% / .35)"/><stop offset="1" stop-color="hsl(174 72% 56% / 0)"/></linearGradient><clipPath id="spc"><rect id="mg-clip" x="0" y="0" width="0" height="${h}"/></clipPath></defs><g clip-path="url(#spc)"><path d="${d} L${x(pts.length - 1)} ${h} L${x(0)} ${h} Z" fill="url(#ar)"/><path d="${d}" fill="none" stroke="hsl(174 72% 56%)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/></g>`
+}
+$('dp-grid').innerHTML = [['ICU', 'Critical results, organ trends, ABG', 4], ['Emergency', 'STAT tests, troponin, lactate, TAT', 38], ['Nephrology', 'Creatinine trends, AKI alerts', 190], ['Cardiology', 'Serial troponin, NT-proBNP, lipids', 340], ['Oncology', 'ANC, platelets, pre-chemo tests', 280], ['NICU', 'Bilirubin, glucose, neonatal ranges', 212], ['Obstetrics', 'Pregnancy-specific ranges and trends', 320], ['Dialysis', 'Pre- and post-dialysis results', 174], ['Endocrinology', 'TFT, HbA1c and hormone trends', 60], ['Infection control', 'Cultures and resistance patterns', 148]]
+  .map(([a, b, h], i) => `<div class="card dp" style="--c:hsl(${h} 85% 64%)" data-pop="${.3 + i * .1}"><h4>${a}</h4><p>${b}</p></div>`).join('')
+
+// ---- Hook, architecture, outro ------------------------------------------------------
+const HK = [['Clinicians', 'Earlier warning of a deteriorating patient', 'M3 12h4l2.500-7 4 14 2.500-7h5'], ['Hospital management', 'Efficiency and financial visibility', 'M4 20V10M10 20V4M16 20v-8M22 20H2'], ['Laboratory', 'Automated quality, fewer reporting errors', 'M9 3v6l-5 9a2 2 0 0 0 1.800 3h12.400a2 2 0 0 0 1.800-3l-5-9V3M8 3h8'], ['Patients', 'Faster reports, continuity of care', 'M12 21s-7-4.500-7-10a4 4 0 0 1 7-2.500A4 4 0 0 1 19 11c0 5.500-7 10-7 10z']]
+$('hk-rows').innerHTML = HK.map(([a, b, d], i) => `<div class="hk" id="hkr${i}" style="top:${900 + i * 178}px"><div class="ic"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg></div><div><h3>${a}</h3><p>${b}</p></div></div>`).join('')
+const OUTS = ['ICU displays', 'Doctor’s portal', 'Management', 'Central pathologist', 'Nursing stations', 'Quality control']
+$('ar-outs').innerHTML = OUTS.map((n, i) => `<div class="an o" id="aro${i}" style="left:${60 + (i % 3) * 325}px;top:${1360 + Math.floor(i / 3) * 104}px;width:310px;height:88px"><h3>${n}</h3></div>`).join('')
+const AW = ['M290 770V850', 'M790 770V850', 'M540 1000V1080', 'M540 1280V1360', 'M215 1280V1360', 'M865 1280V1360']
+$('ar-w').innerHTML = AW.map((d, i) => `<path id="aw${i}" d="${d}" fill="none" stroke="hsl(174 72% 56% / .6)" stroke-width="3" stroke-dasharray="3 11" stroke-linecap="round"/>`).join('') + AW.map((_, i) => `<circle id="ad${i}" r="8" fill="hsl(174 90% 80%)"/>`).join('')
+$('o-pills').innerHTML = ['ICU command centre', 'AI early warning', 'Daily summaries', 'AI assistant', 'Sample tracking', 'Smart retesting', 'Axon validation', 'Digital quality', 'Infection surveillance', 'Predictive inventory', 'Management dashboard', 'Department views'].map((x) => `<span>${x}</span>`).join('')
+
+// ---- Declarative animation ----------------------------------------------------------
+const num = (v, d) => (v === undefined ? d : Number(v))
+function typed(html, k) {
+  const plain = html.replace(/<[^>]+>/g, ''), n = Math.round(plain.length * k)
+  let seen = 0, o = ''
+  for (const part of html.split(/(<[^>]+>)/)) {
+    if (part.startsWith('<')) { o += part; continue }
+    const take = clamp(n - seen, 0, part.length)
+    o += part.slice(0, take)
+    if (take < part.length) o += `<span style="opacity:0">${part.slice(take)}</span>`
+    seen += part.length
+  }
+  return o
+}
+function prep(root) {
+  root._io = [...root.querySelectorAll('[data-in],[data-out]')]
+  root._pop = [...root.querySelectorAll('[data-pop]')]
+  root._cnt = [...root.querySelectorAll('[data-count]')]
+  root._grow = [...root.querySelectorAll('[data-grow]')]
+  root._type = [...root.querySelectorAll('[data-type]')]
+  root._type.forEach((el) => { el._html = el.innerHTML })
+}
+function animate(root, t, a) {
+  for (const el of root._io) {
+    const k = el.dataset.in === undefined ? 1 : enter(t, a + Number(el.dataset.in), .5)
+    const lo = el.dataset.out === undefined ? 1 : 1 - seg(t, a + Number(el.dataset.out), a + Number(el.dataset.out) + .02)
+    show(el, k * lo, (1 - k) * 26)
+  }
+  for (const el of root._pop) { const at = a + Number(el.dataset.pop), k = back(seg(t, at, at + .4)); el.style.opacity = clamp(k * 1.5); el.style.transform = `scale(${lerp(.7, 1, k)})` }
+  for (const el of root._cnt) {
+    const at = a + num(el.dataset.at, 0), c = out(seg(t, at, at + num(el.dataset.dur, 1.2))), d = num(el.dataset.dec, 0)
+    el.textContent = (el.dataset.pre || '') + fmt(Number(el.dataset.count) * c, d) + (el.dataset.suf || '')
+  }
+  for (const el of root._grow) { const at = a + num(el.dataset.at, 0); el.style.width = Number(el.dataset.grow) * 100 * out(seg(t, at, at + .9)) + '%' }
+  for (const el of root._type) { const at = a + num(el.dataset.at, 0); el.innerHTML = typed(el._html, seg(t, at, at + num(el.dataset.dur, 2))) }
+}
+SCENES.forEach((s) => prep($(s.id)))
+for (const id of ['aki-p', 'lj1p']) { const p = $(id); p.dataset.len = p.getTotalLength(); p.style.strokeDasharray = p.dataset.len }
+for (const id of ['i-front', 'i-back', 'i-glow']) { const p = $(id); p.dataset.len = p.getTotalLength(); p.style.strokeDasharray = p.dataset.len }
+function at(el) { let x = 0, y = 0; while (el && el.id !== 'view') { x += el.offsetLeft; y += el.offsetTop; el = el.offsetParent } return [x, y] }
+let btnPos = null
+
+let capKey = ''
+function caption(t) {
+  const i = SCENES.findIndex((s) => t >= s.a && t < s.b)
+  const sc = i >= 0 ? SCENES[i] : (t >= ARCHCAP.a && t < ARCHCAP.b ? ARCHCAP : null)
+  if (!sc) { $('cap').style.display = 'none'; return }
+  $('cap').style.display = 'block'
+  if (capKey !== sc.chip) {
+    capKey = sc.chip
+    $('chip').textContent = (i >= 0 ? String(i + 1).padStart(2, '0') + ' · ' : '') + sc.chip; $('h1').textContent = sc.h; $('sub').textContent = sc.p
+    if (sc.bar) $('bar-t').textContent = 'Noble Infinity · ' + sc.bar
+  }
+  const leave = 1 - seg(t, sc.b - .22, sc.b)
+  for (const [el, delay] of [[$('chip'), 0], [$('h1'), .08], [$('sub'), .2]]) {
+    const k = enter(t, sc.a + delay, .55)
+    el.style.opacity = k * leave
+    el.style.transform = `translateY(${(1 - k) * 34}px)`
+  }
+}
+function screen(id, t, a, b) {
+  const o = Math.min(seg(t, a, a + .3), 1 - seg(t, b - .22, b))
+  const el = $(id)
+  el.style.display = t >= a && t < b ? 'block' : 'none'
+  el.style.opacity = o
+  el.style.transform = `translateY(${(1 - out(seg(t, a, a + .45))) * 26}px)`
+  return t >= a && t < b
+}
+
+function logoBlock(t, a, ids, leave) {
+  // [logo, mark, wordmark, kicker, tagline, pills, tech]
+  const [lg, mk, wm, ki, tg, pl, te] = ids.map($)
+  const k0 = enter(t, a + .15, .9)
+  lg.style.opacity = k0 * leave; lg.style.transform = `translateY(${(1 - k0) * -30}px) scale(${lerp(.92, 1, k0)})`
+  rise(wm, enter(t, a + 1.3, .7) * leave, 40)
+  rise(ki, enter(t, a + 1.7, .6) * leave, 24)
+  rise(tg, enter(t, a + 2.2, .8) * leave, 36)
+  ;[...pl.children].forEach((el, i) => { const k = enter(t, a + 2.9 + i * (pl.children.length > 4 ? .07 : .14), .5); el.style.opacity = k * leave; el.style.transform = `translateY(${(1 - k) * 22}px)` })
+  rise(te, enter(t, a + 3.5, .7) * leave, 0)
+  return mk
+}
+
+function draw(t) {
+  const stage = $('stage')
+  const ax = Math.min(seg(t, T.ax - .1, T.ax + .3), 1 - seg(t, T.qc - .25, T.qc))
+  stage.style.setProperty('--h', lerp(174, 250, ax)); stage.style.setProperty('--as', lerp(72, 92, ax) + '%'); stage.style.setProperty('--al', lerp(56, 76, ax) + '%')
+  stage.style.setProperty('--accent', `hsl(${lerp(174, 250, ax)} ${lerp(72, 92, ax)}% ${lerp(56, 76, ax)}%)`); stage.style.setProperty('--accent-ink', `hsl(${lerp(174, 250, ax)} 60% 9%)`)
+  $('g1').style.transform = `translate(${Math.sin(t * .23) * 90}px, ${Math.cos(t * .19) * 70}px)`
+  $('g2').style.transform = `translate(${Math.cos(t * .17) * 80}px, ${Math.sin(t * .21) * 90}px)`
+  $('g3').style.transform = `translate(${Math.sin(t * .15 + 2) * 70}px, ${Math.cos(t * .2 + 1) * 60}px)`
+  const alarm = Math.min(seg(t, 11.6, 12.2), 1 - seg(t, 16.0, 16.8))
+  $('gr').style.opacity = alarm * (.75 + Math.sin(t * 7) * .25)
+
+  // Intro.
+  {
+    const vis = t < T.hook
+    $('intro').style.display = vis ? 'block' : 'none'
+    if (vis) {
+      const leave = 1 - seg(t, 4.6, 5)
+      logoBlock(t, 0, ['i-logo', 'i-inf', 'i-wm', 'i-kick', 'i-tag', 'i-pills', 'i-tech'], leave)
+      const d = ease(seg(t, .5, 1.9))
+      for (const id of ['i-front', 'i-glow']) $(id).style.strokeDashoffset = $(id).dataset.len * (1 - d)
+      $('i-back').style.strokeDashoffset = $('i-back').dataset.len * (1 - ease(seg(t, .8, 2.1)))
+      $('i-rung').style.opacity = seg(t, 1.6, 2.2)
+      $('i-inf').style.opacity = leave
+      $('i-inf').style.transform = `scale(${1 + Math.sin(t * 2) * .012})`
+      $('i-glow').style.opacity = .5 + Math.sin(t * 2.4) * .25
+    }
+  }
+
+  // Hook.
+  {
+    const vis = t >= T.hook && t < T.icu
+    $('hook').style.display = vis ? 'block' : 'none'
+    if (vis) {
+      const leave = 1 - seg(t, 9.65, 10)
+      rise($('hk1'), enter(t, 5.15, .7) * leave, 30)
+      const k = enter(t, 6.0, .8); show($('hk2'), k * leave, (1 - k) * 44, lerp(.95, 1, k))
+      HK.forEach((_, i) => { const k = enter(t, 7.0 + i * .28, .6); show($('hkr' + i), k * leave, (1 - k) * 46, lerp(.95, 1, k)) })
+    }
+  }
+
+  caption(t)
+
+  $('progress').style.opacity = Math.min(seg(t, T.icu, T.icu + .5), 1 - seg(t, T.arch - .3, T.arch))
+  SCENES.forEach((s, i) => { bars[i].style.transform = `scaleX(${seg(t, s.a, s.b)})` })
+
+  // App window.
+  {
+    const vis = t >= T.icu - .15 && t < T.arch + .1
+    $('win').style.display = vis ? 'block' : 'none'
+    if (vis) {
+      const k = enter(t, T.icu - .1, .9), leave = 1 - seg(t, T.arch - .3, T.arch + .05)
+      $('win').style.opacity = k * leave
+      const shake = t > 11.6 && t < 12.2 ? Math.sin((t - 11.6) * 60) * 7 * (1 - seg(t, 11.6, 12.2)) : 0
+      $('win').style.transform = `translate(${shake}px, ${(1 - k) * 120 + (1 - leave) * 60}px) scale(${lerp(.92, 1, k)})`
+      $('win').style.borderColor = alarm > 0 ? `hsl(4 88% 70% / ${.3 + alarm * .5})` : ''
+      for (const s of SCENES) if (screen(s.id, t, s.a, s.b)) animate($(s.id), t, s.a)
+
+      if (t >= T.icu && t < T.aki) {
+        const a = T.icu, r = $('icu0')
+        const hot = Math.min(seg(t, a + 1.6, a + 1.9), 1 - seg(t, CLICK, CLICK + .3))
+        r.style.background = hot > 0 ? `hsl(4 ${50 * hot}% ${10.5 + hot * (6 + Math.sin(t * 9) * 2.500)}%)` : ''
+        const secs = Math.round(lerp(14 * 60 + 40, 15 * 60, seg(t, a + 1.6, a + 4)))
+        $('icu-wait').textContent = `Waiting ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`
+        const f = $('icu-focus'), dn = seg(t, CLICK, CLICK + .3)
+        f.style.borderColor = `hsl(${lerp(4, 148, dn)} ${lerp(88, 54, dn)}% ${lerp(70, 60, dn)}% / .55)`
+        f.style.boxShadow = `0 0 ${50 + Math.sin(t * 7) * 24}px hsl(4 88% 55% / ${.4 * hot})`
+        const press = 1 - Math.max(0, 1 - Math.abs(t - CLICK) / .12) * .05
+        if (t < CLICK + .02) $('icu-btn').style.transform += ` scale(${press + (t > a + 4.2 ? Math.sin((t - a - 4.2) * 6) * .012 : 0)})`
+        if (!btnPos && t > a + 2.2) { const [x, y] = at($('icu-btn')); btnPos = [x + 300, y + 62] }
+      }
+      if (t >= T.aki && t < T.mr) {
+        const a = T.aki, k = seg(t, a + .8, a + 3.2), p = $('aki-p')
+        p.style.strokeDashoffset = p.dataset.len * (1 - ease(k))
+        AKI.forEach((_, i) => { const on = back(seg(ease(k), i / 4 - .01, i / 4 + .08)); const g = $('aki-d' + i); g.style.opacity = clamp(on * 2); g.style.transformBox = 'fill-box'; g.style.transformOrigin = 'center'; g.style.transform = `scale(${lerp(.5, 1, on)})` })
+        const pk = (t * 1.3) % 1, ring = $('aki-ring')
+        ring.setAttribute('r', 12 + pk * 22); ring.style.opacity = t > a + 3.2 ? (1 - pk) : 0
+      }
+      if (t >= T.tk && t < T.rt) {
+        const a = T.tk
+        let fill = 0
+        STEPS.forEach(([, , st], i) => {
+          const el = $('tk' + i), k = enter(t, a + .3 + i * .12, .5), on = seg(t, a + st, a + st + .25), dot = el.firstElementChild
+          show(el, k, (1 - k) * 22)
+          el.style.color = i === 4 ? 'var(--muted)' : ''
+          const active = i === 3 && on >= 1
+          dot.style.background = on > 0 ? `hsl(174 72% 56% / ${.2 + on * .8})` : ''
+          dot.style.borderColor = on > 0 ? 'hsl(174 72% 56%)' : i === 4 ? 'hsl(174 72% 56% / .5)' : ''
+          dot.style.borderStyle = i === 4 ? 'dashed' : 'solid'
+          dot.style.boxShadow = active ? `0 0 0 ${6 + Math.sin(t * 5) * 5}px hsl(174 72% 56% / .2)` : ''
+          dot.style.transform = `scale(${1 + Math.max(0, 1 - Math.abs(on - .5) * 2) * .2})`
+          if (i < 4) fill = Math.max(fill, (i * 128) * on)
+        })
+        $('tk-fill').style.height = fill + (t > a + 2.6 ? seg(t, a + 2.6, a + 8) * 30 : 0) + 'px'
+        const rem = lerp(20, 17, seg(t, a + 2.5, a + 7.8))
+        $('tk-n').textContent = Math.round(rem)
+        $('tk-m').style.width = lerp(0, (36 - rem) / 36 * 100, enter(t, a + 1, 1.2)) + '%'
+      }
+      if (t >= T.ax && t < T.qc) {
+        const a = T.ax
+        for (let i = 0; i < 4; i++) { const k = ((t - a) * .9 + i * .5) % 1; const d = $('axd' + i); d.setAttribute('cx', (i % 2 ? 595 : 250) + k * 95); d.style.opacity = t > a + .6 ? Math.sin(k * Math.PI) : 0 }
+        CHECKS.forEach((_, i) => {
+          const c = a + ckAt(i), dn = seg(t, c, c + .16), w = $('ckw' + i), d = $('ckd' + i), el = $('ck' + i)
+          w.style.opacity = 1 - dn; w.style.transform = `rotate(${t * 420}deg)`
+          d.style.opacity = dn; d.style.transform = `scale(${lerp(.4, 1, back(dn))})`
+          $('cks' + i).style.opacity = .35 + dn * .65
+          if (i === 9) { el.style.borderColor = dn ? `hsl(4 88% 70% / ${dn * .7})` : ''; el.style.background = dn ? `hsl(4 ${40 * dn}% ${10.5 + dn * 3}%)` : ''; $('cks9').style.color = dn ? 'var(--red)' : '' }
+        })
+      }
+      if (t >= T.qc && t < T.inf) {
+        const a = T.qc
+        ljDraw('lj1', L1, seg(t, a + .6, a + 3.3))
+        ;[...$('wg').querySelectorAll('.tag')].forEach((el, i) => {
+          const k = back(seg(t, a + 3.35 + i * .1, a + 3.7 + i * .1))
+          el.style.opacity = clamp(k); el.style.transform = `scale(${lerp(.6, 1, k)})`
+          el.className = `tag ${i === 1 && t > a + 4.0 ? 't-red' : 't-mute'}`
+        })
+      }
+      if (t >= T.mg && t < T.dp) $('mg-clip').setAttribute('width', 470 * ease(seg(t, T.mg + .5, T.mg + 2.4)))
+
+      // Cursor: one click, on Acknowledge.
+      const tgt = btnPos || [740, 830]
+      const [mx, my] = track([[14.6, [560, 420]], [15.7, tgt], [16.6, tgt], [17.3, [tgt[0] + 90, tgt[1] + 130]]], t)
+      const on = Math.min(seg(t, 14.6, 14.9), 1 - seg(t, 17.0, 17.3))
+      const press = Math.max(0, 1 - Math.abs(t - CLICK) / .12), rip = t >= CLICK && t < CLICK + .5 ? (t - CLICK) / .5 : -1
+      $('cursor').style.opacity = on
+      $('cursor').style.transform = `translate(${mx - 8}px, ${my - 5}px) scale(${1 - press * .16})`
+      const r = $('ripple')
+      if (rip >= 0) { r.style.visibility = 'visible'; r.style.left = mx + 'px'; r.style.top = my + 'px'; r.style.transform = `scale(${lerp(.15, 1, out(rip))})`; r.style.opacity = (1 - rip) * .9 }
+      else r.style.visibility = 'hidden'
+    }
+  }
+
+  // Architecture.
+  {
+    const vis = t >= T.arch && t < T.outro
+    $('arch').style.display = vis ? 'block' : 'none'
+    if (vis) {
+      const a = T.arch, leave = 1 - seg(t, T.outro - .35, T.outro)
+      for (const [id, d] of [['ar1', .3], ['ar2', .42], ['ar3', .9], ['ar4', 1.5]]) { const k = enter(t, a + d, .6); show($(id), k * leave, (1 - k) * 40, lerp(.94, 1, k)) }
+      OUTS.forEach((_, i) => { const k = enter(t, a + 2.2 + i * .1, .5); show($('aro' + i), k * leave, (1 - k) * 30, lerp(.94, 1, k)) })
+      if (t > a + 2) $('ar4').style.transform += ` scale(${1 + Math.max(0, Math.sin((t - a - 2) * Math.PI)) * .012})`
+      AW.forEach((_, i) => {
+        const st = a + (i < 2 ? .8 : i === 2 ? 1.4 : 2.1), p = $('aw' + i), len = p.getTotalLength()
+        p.style.opacity = seg(t, st, st + .4) * leave
+        const k = ((t - st) * 1.1 + i * .17) % 1, pt = p.getPointAtLength(clamp(k) * len), d = $('ad' + i)
+        d.setAttribute('cx', pt.x); d.setAttribute('cy', pt.y); d.style.opacity = t > st + .2 ? Math.sin(k * Math.PI) * leave : 0
+      })
+      rise($('ar-note'), enter(t, a + 3.2, .7) * leave, 20)
+    }
+  }
+
+  // Outro.
+  {
+    const vis = t >= T.outro
+    $('outro').style.display = vis ? 'block' : 'none'
+    if (vis) {
+      const a = T.outro
+      logoBlock(t, a, ['o-logo', 'o-inf', 'o-wm', 'o-kick', 'o-tag', 'o-pills', 'o-tech'], 1)
+      const m = enter(t, a + .6, .9)
+      $('o-inf').style.opacity = m; $('o-inf').style.transform = `scale(${lerp(.6, 1, back(seg(t, a + .6, a + 1.4))) + Math.sin(t * 2) * .01})`
+      rise($('o-note'), enter(t, a + 4.2, .7), 0)
+    }
+  }
+
+  $('foot').style.opacity = Math.min(seg(t, T.icu + .4, T.icu + 1), 1 - seg(t, T.outro - .3, T.outro)) * .95
+}
+
+window.render = (t) => { draw(t); return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))) }
+window.ready = Promise.all([...document.images].map((im) => im.decode().catch(() => {}))).then(() => document.fonts.ready).then(() => true)
+window.END = END
+const q = new URLSearchParams(location.search).get('t')
+if (q !== null) window.ready.then(() => draw(Number(q)))
+</script>
+</body>
+</html>
