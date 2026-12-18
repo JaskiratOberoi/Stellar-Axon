@@ -104,6 +104,17 @@ function withSuspect(flag: string, obx3: string | undefined): string {
  * analyser messages and picture rows become graphs. ED-type OBX rows are also
  * accepted as graphs.
  */
+/**
+ * Is this the H60's connection check? Pressing the communication button on the
+ * analyser sends a bare message header (MSH, ORU^R01) with no patient, order or
+ * result rows. It is no result: Axon passes it on so the interfacing software
+ * sees the link working, and does not list it.
+ */
+export function isConnectionCheck(body: Buffer): boolean {
+  const types = parseSegments(body.toString('utf8')).map((seg) => (seg[0] || '').trim().toUpperCase()).filter(Boolean)
+  return types.includes('MSH') && !types.some((t) => t === 'PID' || t === 'PV1' || t === 'OBR' || t === 'OBX')
+}
+
 export function parseEdanH60(body: Buffer): ParsedSample {
   const segments = parseSegments(body.toString('utf8'))
   const out: ParsedSample = {

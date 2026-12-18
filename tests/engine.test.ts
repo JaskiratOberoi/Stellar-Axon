@@ -236,6 +236,19 @@ describe('more than one analyser', () => {
     expect(engine.listSamples({ analyser: 'h60-a' })[0].level).toBe('critical')
   })
 
+  it('passes the communication-button check on to its own target without listing it', async () => {
+    // Exactly what the H60 sends when its communication button is pressed: a header and nothing else.
+    const check = Buffer.from('MSH|^~\\&|H60^8325|EDANLAB|||20261218230538||ORU^R01|126|P|2.4||||2||UTF8\r')
+    expect(engine.ingest(check, 'test', undefined, 'h60-b')).toBe(0)
+    await until(() => synB.received.length === 1)
+    expect(synB.received[0].equals(check)).toBe(true)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(synA.received).toHaveLength(0)
+    expect(engine.listSamples({})).toHaveLength(0)
+    expect(engine.getStatus().counts.total).toBe(0)
+    expect(engine.getLog().some((l) => l.text.includes('Connection check from H60 OPD passed on to Synapse 11003'))).toBe(true)
+  })
+
   it('resends a corrected result only to the analyser it came from', async () => {
     await engine.simulate('critical', 'h60-a')
     await until(() => synA.received.length === 1)

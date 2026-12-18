@@ -6,7 +6,7 @@ import type {
   Analyser, LogEntry, NetworkAddress, SampleDetail, SampleFilter, SampleSummary, Settings, Status, Target, TargetStatus
 } from '../../shared/types'
 import { ApiServer } from './api'
-import { parseEdanH60, rewriteEdited } from './edanH60'
+import { isConnectionCheck, parseEdanH60, rewriteEdited } from './edanH60'
 import { Forwarder } from './forwarder'
 import { mllpFrame } from './hl7'
 import { Inbound } from './inbound'
@@ -136,9 +136,19 @@ export class Engine extends EventEmitter {
    * configured analyser it came from; left out, it is the first one.
    */
   ingest(body: Buffer, from: string, receivedAt?: string, analyserId?: string): number {
+    const source = analyserId ?? this.settingsFile.get().analysers[0]?.id ?? ''
+    // The analyser's communication button: pass it on so the interfacing software
+    // confirms the link, but it is not a result and is not listed. Returns 0.
+    if (isConnectionCheck(body)) {
+      const a = this.analyser(source)
+      const what = `Connection check from ${a?.name ?? 'the analyser'}`
+      this.store.log('info', `${what} received from ${from}`)
+      void this.forwarder.passThrough(a?.targets ?? [], body, what).finally(() => this.changed())
+      this.changed()
+      return 0
+    }
     const parsed = parseEdanH60(body)
     if (!parsed.sampleId) parsed.sampleId = '(no sample id)'
-    const source = analyserId ?? this.settingsFile.get().analysers[0]?.id ?? ''
     const id = this.store.insertSample(parsed, body, receivedAt ?? new Date().toISOString(), source)
     const level = this.assess(id)
     const hold = this.settingsFile.get().hold

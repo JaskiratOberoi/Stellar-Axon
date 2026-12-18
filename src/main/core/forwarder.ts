@@ -64,6 +64,25 @@ export class Forwarder {
     socket?.destroy()
   }
 
+  /**
+   * Send a message straight to these targets, outside the result queue: used for the
+   * analyser's connection check, which means something only now and is not stored.
+   * A target that cannot be reached is logged and skipped, not retried later.
+   */
+  async passThrough(targets: Target[], body: Buffer, what: string): Promise<void> {
+    for (const t of targets) {
+      if (!t.enabled || this.stopped) continue
+      const l = this.link(t)
+      try {
+        if (!(await this.open(t, l))) throw new Error(l.lastError || 'Not connected')
+        await this.write(l, mllpFrame(body))
+        this.events.onLog('info', `${what} passed on to ${t.name} (${l.endpoint})`)
+      } catch (e) {
+        this.events.onLog('warn', `${what} not passed on to ${t.name} (${l.endpoint}): ${(e as Error).message}`)
+      }
+    }
+  }
+
   /** Send queued results now rather than waiting for the next cycle. */
   kick(): void {
     void this.tick()
