@@ -170,7 +170,7 @@ export function App() {
 
         <div className="rail-foot">
           <label className="reviewer" htmlFor="reviewer">
-            <span className={reviewer.trim() ? 'avatar' : 'avatar empty'}>{initials(reviewer) || '?'}</span>
+            <span className={reviewer.trim() ? 'avatar' : 'avatar avatar-unset'}>{initials(reviewer) || '?'}</span>
             <span className="reviewer-field">
               <span className="field-label">Reviewer</span>
               <input

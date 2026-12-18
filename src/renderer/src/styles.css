@@ -128,7 +128,7 @@ kbd {
   width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center;
   background: var(--accent-bg); color: var(--accent); font-size: 12px; font-weight: 700;
 }
-.avatar.empty { background: var(--amber-bg); color: var(--amber); }
+.avatar-unset { background: var(--amber-bg); color: var(--amber); }
 .reviewer-field { min-width: 0; display: flex; flex-direction: column; }
 .reviewer-field .field-label { margin: 0; font-size: 11px; }
 .reviewer-field input { width: 100%; padding: 0; border: 0; outline: 0; background: none; font-weight: 500; }
