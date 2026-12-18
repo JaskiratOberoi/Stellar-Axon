@@ -1,4 +1,4 @@
-import { BrowserWindow, app, dialog, ipcMain, shell } from 'electron'
+import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, shell } from 'electron'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -60,14 +60,85 @@ async function exportReport(id: unknown): Promise<string | null> {
   }
 }
 
-function createWindow(): void {
+// ---- Running in the background ------------------------------------------------
+//
+// Axon is a service the analyser and the interfacing software depend on, so it
+// keeps running when its window is closed: the window hides to the tray, and
+// only the tray's Quit (or Windows shutting down) stops it. At login it starts
+// hidden (--hidden), straight to the tray.
+
+let tray: Tray | null = null
+let quitting = false
+let trayHintShown = false
+/** Something changed while the window was hidden; refresh it once when it is shown. */
+let staleWhileHidden = false
+
+const startedHidden = (): boolean => process.argv.includes('--hidden')
+
+function iconPath(): string {
+  return app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(here, '../../build/icon.png')
+}
+
+function showWindow(): void {
+  if (!win || win.isDestroyed()) {
+    createWindow(true)
+    return
+  }
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+}
+
+/** Tell the window the data changed, or remember to when it is next shown. */
+function notifyChanged(): void {
+  if (!win || win.isDestroyed()) return
+  if (win.isVisible() && !win.isMinimized()) win.webContents.send('axon:changed')
+  else staleWhileHidden = true
+}
+
+function flushStale(): void {
+  if (!staleWhileHidden || !win || win.isDestroyed()) return
+  staleWhileHidden = false
+  win.webContents.send('axon:changed')
+}
+
+function updateTrayTip(): void {
+  if (!tray || !engine) return
+  const s = engine.getStatus()
+  const listening = s.inbound.listening ? `receiving on port ${s.inbound.port}` : 'not receiving: open Axon'
+  tray.setToolTip(`Stellar Axon: ${listening}`)
+}
+
+function createTray(): void {
+  if (tray) return
+  const img = nativeImage.createFromPath(iconPath())
+  tray = new Tray(img.isEmpty() ? img : img.resize({ width: 16, height: 16 }))
+  tray.setToolTip('Stellar Axon')
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open Stellar Axon', click: () => showWindow() },
+    { type: 'separator' },
+    { label: 'Quit Stellar Axon', click: () => app.quit() }
+  ]))
+  tray.on('click', () => showWindow())
+  tray.on('double-click', () => showWindow())
+}
+
+/** Start with Windows, hidden in the tray. Only for the installed app: from source it would register electron.exe. */
+function registerLoginItem(): void {
+  if (!app.isPackaged) return
+  app.setLoginItemSettings({ openAtLogin: true, path: process.execPath, args: ['--hidden'] })
+}
+
+function createWindow(show: boolean): void {
   win = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 1100,
     minHeight: 680,
+    show: false,
     backgroundColor: '#0c0d0f',
     title: 'Stellar Axon',
+    icon: iconPath(),
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(here, '../preload/index.cjs'),
@@ -76,31 +147,83 @@ function createWindow(): void {
       nodeIntegration: false
     }
   })
+  const w = win
+  w.once('ready-to-show', () => {
+    if (show) w.show()
+  })
   // The app never navigates away from its own page; outside links open in the browser.
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  w.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
-  win.webContents.on('will-navigate', (e) => e.preventDefault())
+  w.webContents.on('will-navigate', (e) => e.preventDefault())
 
-  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
-  else void win.loadFile(join(here, '../renderer/index.html'))
-  win.on('closed', () => (win = null))
-}
+  // A renderer that crashes or runs out of memory reloads itself, so the window never
+  // stays blank while results keep flowing; a page that fails every time stops after five.
+  let reloads = 0
+  let lastCrash = 0
+  const recover = (): void => {
+    if (quitting || w.isDestroyed()) return
+    const now = Date.now()
+    if (now - lastCrash > 60_000) reloads = 0
+    lastCrash = now
+    if (++reloads > 5) return
+    w.webContents.reload()
+  }
+  w.webContents.on('render-process-gone', recover)
+  w.webContents.on('did-fail-load', (_e, code, _desc, _url, isMainFrame) => {
+    if (code !== -3 && isMainFrame) recover()
+  })
 
-if (!app.requestSingleInstanceLock()) {
-  app.quit()
-} else {
-  app.on('second-instance', () => {
-    if (win) {
-      if (win.isMinimized()) win.restore()
-      win.focus()
+  w.on('show', flushStale)
+  w.on('restore', flushStale)
+
+  // Closing hides to the tray: receiving and forwarding carry on.
+  w.on('close', (e) => {
+    if (quitting) return
+    e.preventDefault()
+    w.hide()
+    if (!trayHintShown && tray) {
+      trayHintShown = true
+      tray.displayBalloon({
+        iconType: 'info',
+        title: 'Stellar Axon is still running',
+        content: 'Results keep arriving and forwarding. To stop Axon, right-click its tray icon and choose Quit.'
+      })
     }
   })
+  // Windows is logging off or shutting down: close the database cleanly while there is time.
+  w.on('session-end', () => {
+    quitting = true
+    void engine?.stop()
+  })
+  w.on('closed', () => {
+    if (win === w) win = null
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) void w.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void w.loadFile(join(here, '../renderer/index.html'))
+}
+
+// Keep the data folder at %APPDATA%\stellar-axon whether run from source or installed: the
+// installer names the app "Stellar Axon", which would otherwise move it and leave the results behind.
+// The single-instance lock lives in this folder too, so a copy run from source and the
+// installed app can never both be open, and never both listen on the analyser port.
+app.setPath('userData', join(app.getPath('appData'), 'stellar-axon'))
+app.setAppUserModelId('com.stellarinfomatica.axon')
+
+if (!app.requestSingleInstanceLock()) {
+  // Axon is already running: it shows its window (second-instance below) and this copy leaves.
+  app.quit()
+} else {
+  app.on('second-instance', () => showWindow())
 
   void app.whenReady().then(async () => {
     engine = new Engine(app.getPath('userData'), __APP_VERSION__)
-    engine.on('changed', () => win?.webContents.send('axon:changed'))
+    engine.on('changed', () => {
+      notifyChanged()
+      updateTrayTip()
+    })
 
     ipcMain.handle('axon', async (_event, method: string, args: unknown[]) => {
       if (method === 'exportReport') return await exportReport(Array.isArray(args) ? args[0] : undefined)
@@ -109,22 +232,31 @@ if (!app.requestSingleInstanceLock()) {
       return await fn.apply(engine, Array.isArray(args) ? args : [])
     })
 
+    createTray()
+    registerLoginItem()
     await engine.start()
-    createWindow()
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow()
-    })
+    updateTrayTip()
+    createWindow(!startedHidden())
+    app.on('activate', () => showWindow())
   })
 
-  // Keep receiving and forwarding results is the whole point, so closing the
-  // window ends the app deliberately rather than hiding it; say so in the UI.
-  app.on('window-all-closed', () => app.quit())
+  // The window only hides, so this fires only on a real quit; nothing to do but let it happen.
+  app.on('window-all-closed', () => {
+    if (quitting) app.quit()
+  })
 
-  let quitting = false
+  // Every way out (tray Quit, an installer closing Axon, Windows shutting down) comes
+  // through here: stop the services and close the database once, then exit.
+  let stopped = false
   app.on('before-quit', (e) => {
-    if (quitting || !engine) return
-    e.preventDefault()
     quitting = true
-    void engine.stop().finally(() => app.quit())
+    if (stopped || !engine) return
+    e.preventDefault()
+    void engine.stop().finally(() => {
+      stopped = true
+      tray?.destroy()
+      tray = null
+      app.quit()
+    })
   })
 }

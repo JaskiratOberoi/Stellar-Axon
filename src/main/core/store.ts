@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import type {
   Alert, Delivery, DeliveryState, Edit, Graph, Level, LogEntry, Observation, SampleDetail, SampleFilter,
   SampleSummary, Status
@@ -73,19 +73,40 @@ export class Store {
   }
 
   close(): void {
+    if (this.closed) return
+    this.closed = true
+    this.statements.clear()
     this.db.close()
   }
 
+  /**
+   * Compiled statements, reused instead of compiling each query on every call: Axon runs for
+   * weeks, and fresh statements on every refresh only churn native memory. The SQL comes in
+   * a fixed handful of shapes; the cap is a backstop, not something reached in use.
+   */
+  private statements = new Map<string, StatementSync>()
+  private closed = false
+
+  private stmt(sql: string): StatementSync {
+    let st = this.statements.get(sql)
+    if (!st) {
+      if (this.statements.size >= 200) this.statements.clear()
+      st = this.db.prepare(sql)
+      this.statements.set(sql, st)
+    }
+    return st
+  }
+
   private all(sql: string, ...params: Array<string | number | null | Uint8Array>): Row[] {
-    return this.db.prepare(sql).all(...params) as Row[]
+    return this.stmt(sql).all(...params) as Row[]
   }
 
   private one(sql: string, ...params: Array<string | number | null | Uint8Array>): Row | undefined {
-    return this.db.prepare(sql).get(...params) as Row | undefined
+    return this.stmt(sql).get(...params) as Row | undefined
   }
 
   private run(sql: string, ...params: Array<string | number | null | Uint8Array>): number {
-    return Number(this.db.prepare(sql).run(...params).lastInsertRowid)
+    return Number(this.stmt(sql).run(...params).lastInsertRowid)
   }
 
   // ---- Samples --------------------------------------------------------------

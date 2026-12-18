@@ -56,7 +56,9 @@ export class Engine extends EventEmitter {
     }, 80)
   }
 
+  /** Open the analyser port, the API and the send loop. Runs once; later calls do nothing. */
   async start(): Promise<void> {
+    if (this.started || this.stopped) return
     this.started = true
     const s = this.settingsFile.get()
     await this.inbound.start(s.inbound.port)
@@ -64,13 +66,21 @@ export class Engine extends EventEmitter {
     this.forwarder.start()
   }
 
-  async stop(): Promise<void> {
-    this.stopped = true
-    this.forwarder.stop()
-    await this.inbound.stop()
-    await this.api.stop()
-    if (this.changeTimer) clearTimeout(this.changeTimer)
-    this.store.close()
+  private stopping: Promise<void> | null = null
+
+  /** Close everything and the database. Safe to call more than once: later calls wait on the first. */
+  stop(): Promise<void> {
+    this.stopping ??= (async () => {
+      this.stopped = true
+      this.forwarder.stop()
+      await this.inbound.stop()
+      await this.api.stop()
+      if (this.changeTimer) clearTimeout(this.changeTimer)
+      this.changeTimer = null
+      this.removeAllListeners()
+      this.store.close()
+    })()
+    return this.stopping
   }
 
   // ---- Intake ---------------------------------------------------------------

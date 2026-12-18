@@ -12,7 +12,12 @@ interface Link {
   decoder: MllpDecoder
   replies: string[]
   endpoint: string
+  /** Set once the link is replaced or dropped; a connect that lands afterwards is closed at once. */
+  dead: boolean
 }
+
+/** Replies kept while waiting on an ACK; a target that talks unprompted cannot grow this. */
+const MAX_REPLIES = 20
 
 export interface ForwarderEvents {
   onLog(kind: 'info' | 'warn' | 'error', text: string): void
@@ -34,7 +39,10 @@ export class Forwarder {
 
   constructor(private store: Store, private targets: () => Target[], private events: ForwarderEvents) {}
 
+  /** Start the send loop. Calling it again while running changes nothing. */
   start(): void {
+    this.stopped = false
+    if (this.timer) return
     this.timer = setInterval(() => void this.tick(), 3000)
     void this.tick()
   }
@@ -43,13 +51,17 @@ export class Forwarder {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     this.stopped = true
-    for (const l of this.links.values()) {
-      const socket = l.socket
-      l.socket = null
-      l.connected = false
-      socket?.destroy()
-    }
+    for (const l of this.links.values()) this.drop(l)
     this.links.clear()
+  }
+
+  /** Close a link's connection and mark it so a connect still in flight is closed too. */
+  private drop(l: Link): void {
+    l.dead = true
+    const socket = l.socket
+    l.socket = null
+    l.connected = false
+    socket?.destroy()
   }
 
   /** Send queued results now rather than waiting for the next cycle. */
@@ -73,11 +85,11 @@ export class Forwarder {
     const endpoint = `${t.host}:${t.port}`
     let l = this.links.get(t.id)
     if (l && l.endpoint !== endpoint) {
-      l.socket?.destroy()
+      this.drop(l)
       l = undefined
     }
     if (!l) {
-      l = { socket: null, connected: false, connecting: false, lastError: '', busy: false, decoder: new MllpDecoder(), replies: [], endpoint }
+      l = { socket: null, connected: false, connecting: false, lastError: '', busy: false, decoder: new MllpDecoder(), replies: [], endpoint, dead: false }
       this.links.set(t.id, l)
     }
     return l
@@ -91,7 +103,8 @@ export class Forwarder {
       const socket = connect({ host: t.host, port: t.port })
       socket.setTimeout(8000)
       const fail = (msg: string): void => {
-        if (this.stopped) {
+        if (this.stopped || l.dead) {
+          l.connecting = false
           socket.destroy()
           return resolve(false)
         }
@@ -108,7 +121,10 @@ export class Forwarder {
         resolve(false)
       }
       socket.once('connect', () => {
-        if (this.stopped) {
+        // Stopped, or the target was edited or switched off while connecting:
+        // keeping this socket would leave a second, orphaned connection open.
+        if (this.stopped || l.dead) {
+          l.connecting = false
           socket.destroy()
           return resolve(false)
         }
@@ -124,7 +140,10 @@ export class Forwarder {
         resolve(true)
       })
       socket.on('data', (chunk: Buffer) => {
-        for (const body of l.decoder.push(chunk)) l.replies.push(body.toString('utf8').replace(/\r/g, ' ').trim())
+        for (const body of l.decoder.push(chunk)) {
+          l.replies.push(body.toString('utf8').replace(/\r/g, ' ').trim())
+          if (l.replies.length > MAX_REPLIES) l.replies.shift()
+        }
       })
       socket.once('timeout', () => fail('Connection timed out'))
       socket.once('error', (e: NodeJS.ErrnoException) =>
@@ -160,6 +179,8 @@ export class Forwarder {
       try {
         if (!(await this.open(t, l)) || this.stopped) continue
         for (const d of this.store.pendingDeliveries(t.id)) {
+          // The target was edited mid-run; its new link sends the rest, so nothing goes twice.
+          if (l.dead) break
           try {
             l.replies = []
             await this.write(l, mllpFrame(d.payload))
@@ -183,7 +204,7 @@ export class Forwarder {
     // Drop links to targets that were removed or disabled.
     for (const [id, l] of this.links) {
       if (!wanted.has(id)) {
-        l.socket?.destroy()
+        this.drop(l)
         this.links.delete(id)
       }
     }

@@ -16,6 +16,9 @@ import type { Store } from './store'
  */
 export class ApiServer {
   private server: Server | null = null
+  private retry: NodeJS.Timeout | null = null
+  private wanted = false
+  private network = false
   listening = false
   port = 0
   error = ''
@@ -24,36 +27,68 @@ export class ApiServer {
     private store: Store,
     private key: () => string,
     private version: string,
-    private onLog: (kind: 'info' | 'warn' | 'error', text: string) => void
+    private onLog: (kind: 'info' | 'warn' | 'error', text: string) => void,
+    private retryMs = 15_000
   ) {}
 
-  start(port: number, network: boolean): Promise<void> {
+  /** Open the API, closing any earlier server first; a busy port is retried until it frees. */
+  async start(port: number, network: boolean): Promise<void> {
+    await this.stop()
+    this.wanted = true
     this.port = port
+    this.network = network
+    await this.listen()
+  }
+
+  private listen(): Promise<void> {
+    const { port, network } = this
     return new Promise((resolve) => {
       const server = createServer((req, res) => this.handle(req, res))
+      // A client that opens a connection and goes quiet must not hold it for ever.
+      server.requestTimeout = 30_000
+      server.headersTimeout = 15_000
+      server.keepAliveTimeout = 5_000
+      this.server = server
       server.on('error', (err: NodeJS.ErrnoException) => {
+        const message = err.code === 'EADDRINUSE' ? `Port ${port} is already in use by another program` : err.message
+        if (message !== this.error || this.listening) this.onLog('error', `API: ${message}. Trying again every ${Math.round(this.retryMs / 1000)} s.`)
         this.listening = false
-        this.error = err.code === 'EADDRINUSE' ? `Port ${port} is already in use by another program` : err.message
-        this.onLog('error', `API: ${this.error}`)
+        this.error = message
+        if (this.server === server) this.server = null
+        server.close()
+        if (this.wanted && !this.retry) {
+          this.retry = setTimeout(() => {
+            this.retry = null
+            if (this.wanted && !this.server) void this.listen()
+          }, this.retryMs)
+          this.retry.unref?.()
+        }
         resolve()
       })
       server.listen(port, network ? '0.0.0.0' : '127.0.0.1', () => {
+        if (this.server !== server) {
+          server.close()
+          return resolve()
+        }
         this.listening = true
         this.error = ''
         this.onLog('info', `API listening on port ${port} (${network ? 'network' : 'this PC only'})`)
         resolve()
       })
-      this.server = server
     })
   }
 
   stop(): Promise<void> {
+    this.wanted = false
+    if (this.retry) clearTimeout(this.retry)
+    this.retry = null
+    this.listening = false
+    const server = this.server
+    this.server = null
+    if (!server) return Promise.resolve()
     return new Promise((resolve) => {
-      this.listening = false
-      if (!this.server) return resolve()
-      this.server.close(() => resolve())
-      this.server.closeAllConnections()
-      this.server = null
+      server.close(() => resolve())
+      server.closeAllConnections()
     })
   }
 
