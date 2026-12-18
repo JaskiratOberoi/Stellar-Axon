@@ -1,6 +1,6 @@
 import type { Reading, ReadingBand, ReadingIndex, ReadingMentzer, ReadingSection } from '../../shared/types'
 import type { Concept } from './catalog'
-import { readings, type RuleObs, type Val } from './rules'
+import { LYMPHOCYTOSIS_ABOVE, readings, type RuleObs, type Val } from './rules'
 
 /**
  * The reading of a blood count as patterns, following Stellar Infinity's
@@ -94,7 +94,8 @@ const PLATELET: Record<Lvl, Text> = {
 /** The order suggested tests are listed in: the commonest first. */
 const FOLLOW_ORDER = [
   'Peripheral smear', 'Iron studies (ferritin)', 'Haemoglobin HPLC', 'Vitamin B12 and folate', 'Reticulocyte count',
-  'CRP / procalcitonin', 'Blood culture (if fever)', 'Dengue NS1 / IgM (if fever)', 'Malaria antigen / smear (if fever)'
+  'CRP / procalcitonin', 'Blood culture (if fever)', 'Dengue NS1 / IgM (if fever)', 'Malaria antigen / smear (if fever)',
+  'Flow cytometry (if the cells look abnormal)'
 ]
 
 const lvl = (v?: Val): Lvl => (v?.low ? 'low' : v?.high ? 'high' : 'normal')
@@ -249,10 +250,12 @@ export function interpret(observations: RuleObs[]): Reading | null {
       : `NLR ${fx(nlr, 2)} is ${lower(band.label)}: ${band.meaning}.${nlrBand! >= 3 ? ' Read with CRP: both raised favours bacterial infection; with a normal CRP a stress response or early illness is more likely.' : ''}`)
     if (nlrBand! >= 3) follow.add('CRP / procalcitonin')
   } else if (nlr != null && nlrBand === 0 && anc && anc.v >= 1.5) {
-    whitePoints.push(`NLR ${fx(nlr, 2)} is low: lymphocytes relatively predominate, as during or after a viral illness.`)
+    whitePoints.push(alc && alc.v > LYMPHOCYTOSIS_ABOVE
+      ? `NLR ${fx(nlr, 2)} is low because lymphocytes are markedly raised (read below).`
+      : `NLR ${fx(nlr, 2)} is low: lymphocytes relatively predominate, as during or after a viral illness.`)
   }
   if (high(aly)) {
-    whitePoints.push(`Atypical (reactive) lymphocytes are flagged (${fx(aly!.v, 1)}%): most often a viral illness such as dengue, glandular fever (EBV) or cytomegalovirus. A smear confirms them.`)
+    whitePoints.push(`Atypical lymphocytes are flagged (${fx(aly!.v, 1)}%). Most often these are reactive cells of a viral illness such as dengue, glandular fever (EBV) or cytomegalovirus, but the analyser cannot tell them from abnormal lymphoid cells (CLL, lymphoma, other lymphoproliferative disorders). A smear review decides; if the cells look abnormal, flow cytometry (immunophenotyping) is the next step.`)
     follow.add('Peripheral smear')
   }
   if (high(lic)) {
@@ -352,8 +355,16 @@ export function interpret(observations: RuleObs[]): Reading | null {
     together.push({ title: 'Microcytic anaemia with a raised platelet count', meaning: 'A common combination in iron deficiency, where the platelet count rises in response.' })
     follow.add('Iron studies (ferritin)')
   }
-  if ((high(aly) || (high(get('ALC')) && lead === 'lymphocytes')) && !pltLow && !tlcLow) {
-    together.push({ title: 'Reactive lymphocyte picture', meaning: 'Lymphocytes are raised or reactive with the other lines preserved, the usual picture of a viral illness; it settles on its own in most people.' })
+  if (alc && alc.v > LYMPHOCYTOSIS_ABOVE) {
+    // Above the CLL threshold a reactive cause is no longer the default reading.
+    together.push({
+      title: 'Marked lymphocytosis',
+      meaning: `Lymphocytes are above ${LYMPHOCYTOSIS_ABOVE} ×10⁹/L${high(aly) ? ', with atypical lymphocytes flagged' : ''}. In an adult a lymphoproliferative disorder such as CLL or lymphoma has to be ruled out: a smear review first, then flow cytometry (immunophenotyping) if the cells look abnormal or the count persists on repeat.${anaemic || pltLow ? ' The low haemoglobin or platelets alongside make this more pressing.' : ''} Glandular fever (EBV) and pertussis also cause it, and young children normally run higher counts.`
+    })
+    follow.add('Peripheral smear'); follow.add('Flow cytometry (if the cells look abnormal)')
+  } else if ((high(aly) || (high(get('ALC')) && lead === 'lymphocytes')) && !pltLow && !tlcLow) {
+    together.push({ title: 'Raised or atypical lymphocytes', meaning: 'Lymphocytes are raised or atypical with the other cell lines preserved. Most often this is reactive, as in a viral illness, and settles on its own; but the analyser cannot tell reactive from abnormal lymphoid cells, so a smear review decides, and a count or flag that persists on repeat needs review for a lymphoproliferative disorder.' })
+    follow.add('Peripheral smear')
   }
 
   /* ---- one line for the whole count --------------------------------------------- */

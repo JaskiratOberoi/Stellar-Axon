@@ -180,6 +180,8 @@ export function readings(observations: RuleObs[]): Map<Concept, Val> {
 
 const fmt = (n: number, dp = 1): string => (Math.round(n * 10 ** dp) / 10 ** dp).toString()
 /** 10^9/L -> cells per microlitre, with thousands separators. */
+/** Absolute lymphocytes (10^9/L) above which an adult needs a lymphoproliferative disorder ruled out (the CLL threshold). */
+export const LYMPHOCYTOSIS_ABOVE = 5
 const perUl = (n: number): string => Math.round(n * 1000).toLocaleString('en-IN')
 
 export function evaluate(input: RuleInput): RuleOutput {
@@ -318,19 +320,19 @@ export function evaluate(input: RuleInput): RuleOutput {
   if (react && react.high) {
     const dengueLike = react.v > 5 && plt?.low && wbc && !wbc.high
     if (dengueLike) {
-      add('reactive-dengue', 'warning', 'Reactive lymphocytes with low platelets',
+      add('reactive-dengue', 'warning', 'Atypical lymphocytes with low platelets',
         `${react.code} ${fmt(react.v)}% with platelets ${perUl(plt.v)}/µL.`,
         'Dengue prompt: send NS1 or IgM and repeat the CBC with haematocrit. Between day 5 and day 7 of fever both NS1 and IgM can be negative. The 5% cut-off was established for Mindray HFC, not for this analyser.',
         ['REACTIVE_LYMPH_PCT', 'PLT', 'WBC'])
     } else {
-      add('reactive-lymph', 'info', 'Reactive lymphocyte marker raised',
+      add('reactive-lymph', 'info', 'Atypical lymphocytes flagged',
         `${react.code} ${fmt(react.v)}%.`,
-        'Usually a viral infection; also seen in some lymphoid malignancies. Review the smear for reactive cells.',
+        'Most often reactive lymphocytes of a viral illness (dengue, EBV, CMV), but the analyser cannot tell them from abnormal lymphoid cells (CLL, lymphoma, other lymphoproliferative disorders). Review the smear before calling them reactive. An older patient, a lymphocyte count above 5,000/µL, anaemia or low platelets, or a flag that persists on repeat make an abnormal population more likely: flow cytometry (immunophenotyping) is the next step.',
         ['REACTIVE_LYMPH_PCT'])
     }
     const pReact = prev.get('REACTIVE_LYMPH_PCT')
     if (trend && pReact && pReact.v > 0 && react.v >= pReact.v * 4) {
-      add('reactive-jump', 'info', 'Reactive lymphocyte marker jumped four-fold',
+      add('reactive-jump', 'info', 'Atypical lymphocyte marker jumped four-fold',
         `${react.code} ${fmt(pReact.v)}% → ${fmt(react.v)}% since the previous result.`,
         'In dengue, a four-fold day-on-day jump in high-fluorescence cells is followed by platelet recovery within 48–72 hours (shown for Mindray HFC).',
         ['REACTIVE_LYMPH_PCT'])
@@ -359,6 +361,12 @@ export function evaluate(input: RuleInput): RuleOutput {
       'Low leukocytes with a raised lymphocyte percentage.',
       'Typhoid or a viral illness. CRP above 40 mg/L favours typhoid; below 20 favours a viral cause.',
       ['WBC', 'LYM_PCT'])
+  }
+  if (alc && alc.v > LYMPHOCYTOSIS_ABOVE) {
+    add('lymphocytosis-marked', 'warning', 'Absolute lymphocytosis above 5,000/µL',
+      `Lymphocytes ${perUl(alc.v)}/µL${react?.high ? ` with atypical lymphocytes flagged (${react.code} ${fmt(react.v)}%)` : ''}.`,
+      `In an adult, review the smear to rule out a lymphoproliferative disorder such as CLL or lymphoma; if the cells look abnormal, or the count is still above 5,000/µL on repeat, flow cytometry (immunophenotyping) is the next step.${hgb?.low || plt?.low ? ' Anaemia or low platelets alongside make this more pressing.' : ''} Glandular fever (EBV) and pertussis also cause it, and young children normally run higher counts: the analyser does not send the patient's age.`,
+      ['ALC', 'REACTIVE_LYMPH_PCT', 'HGB', 'PLT'])
   }
   if (alc?.low) {
     add('lymphopenia', 'info', 'Lymphopenia',

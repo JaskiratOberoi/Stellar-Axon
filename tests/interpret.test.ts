@@ -67,6 +67,28 @@ describe('reading a count as patterns', () => {
     expect(r.followUp).toContain('CRP / procalcitonin')
   })
 
+  it('does not call atypical lymphocytes reactive without naming a lymphoproliferative disorder', () => {
+    const r = read({ 'ALY%': 4.2, 'ALY#': 0.29 })!
+    const point = r.white.points.find((p) => p.startsWith('Atypical lymphocytes are flagged'))!
+    expect(point).toContain('lymphoproliferative')
+    expect(point).toContain('flow cytometry')
+    expect(r.together.map((t) => t.title)).toEqual(['Raised or atypical lymphocytes'])
+    expect(r.together[0].meaning).toContain('cannot tell reactive from abnormal lymphoid cells')
+    expect(r.followUp).toContain('Peripheral smear')
+    expect(JSON.stringify(r)).not.toContain('Reactive lymphocyte picture')
+  })
+
+  it('reads lymphocytes above 5 x10^9/L as a lymphoproliferative disorder to rule out, not a viral picture', () => {
+    // An elderly-CLL-like count: WBC 18, lymphocytes 14.2, mild anaemia.
+    const r = read({ WBC: 18.0, 'NEU#': 3.1, 'NEU%': 17.2, 'LYM#': 14.2, 'LYM%': 78.9, 'MON#': 0.5, 'MON%': 2.8, 'EOS#': 0.15, 'EOS%': 0.8, 'BAS#': 0.05, 'BAS%': 0.3, NLR: 0.22, HGB: 112, 'ALY%': 3.1 })!
+    expect(r.together.map((t) => t.title)).toContain('Marked lymphocytosis')
+    const t = r.together.find((x) => x.title === 'Marked lymphocytosis')!
+    expect(t.meaning).toContain('CLL')
+    expect(t.meaning).toContain('more pressing')
+    expect(r.followUp).toEqual(expect.arrayContaining(['Peripheral smear', 'Flow cytometry (if the cells look abnormal)']))
+    expect(r.together.map((x) => x.title)).not.toContain('Raised or atypical lymphocytes')
+  })
+
   it('works the NLR out from the counts when the analyser does not send it', () => {
     const r = read({}, ['NLR'])!
     const nlr = r.indices.find((x) => x.key === 'nlr')!

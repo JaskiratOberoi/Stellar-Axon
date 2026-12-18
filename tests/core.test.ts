@@ -156,6 +156,20 @@ describe('rules from the lectures', () => {
     expect(r.rules).toEqual(expect.arrayContaining(['pattern-dengue', 'reactive-dengue', 'plt-smear']))
   })
 
+  it('names a lymphoproliferative disorder beside reactive cells when ALY is raised', () => {
+    const out = evaluate({ observations: obsOf({ ...NORMAL, 'ALY%': 4.2 }), messages: [] })
+    const a = out.alerts.find((x) => x.ruleId === 'reactive-lymph')!
+    expect(a.title).toBe('Atypical lymphocytes flagged')
+    expect(a.action).toContain('lymphoproliferative')
+    expect(a.action).toContain('flow cytometry')
+  })
+
+  it('asks for a lymphoproliferative disorder to be ruled out above 5,000 lymphocytes/µL', () => {
+    const cll = { WBC: 18.0, 'NEU#': 3.1, 'NEU%': 17.2, 'LYM#': 14.2, 'LYM%': 78.9, 'MON%': 2.8, 'EOS%': 0.8, 'BAS%': 0.3, NLR: 0.22 }
+    expect(ids(cll).rules).toContain('lymphocytosis-marked')
+    expect(ids({ 'LYM#': 4.6 }).rules).not.toContain('lymphocytosis-marked')
+  })
+
   it('recognises the malaria pattern', () => {
     expect(ids({ PLT: 110, HGB: 98 }).rules).toContain('pattern-malaria')
   })
