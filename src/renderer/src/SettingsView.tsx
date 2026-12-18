@@ -1,6 +1,6 @@
-import { Check, Copy, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Check, Copy, Microscope, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { NetworkAddress, Settings, Target } from '../../shared/types'
+import type { Analyser, NetworkAddress, Settings, Target } from '../../shared/types'
 import { errorText } from './util'
 
 export function SettingsView(props: { settings: Settings; onSaved(s: Settings): void; onError(e: string): void }) {
@@ -49,8 +49,57 @@ export function SettingsView(props: { settings: Settings; onSaved(s: Settings): 
   const set = (patch: Partial<Settings>): void => {
     setDraft({ ...draft, ...patch })
   }
-  const setTarget = (i: number, patch: Partial<Target>): void =>
-    set({ targets: draft.targets.map((t, idx) => (idx === i ? { ...t, ...patch } : t)) })
+  const setAnalyser = (ai: number, patch: Partial<Analyser>): void =>
+    set({ analysers: draft.analysers.map((a, idx) => (idx === ai ? { ...a, ...patch } : a)) })
+  const setTarget = (ai: number, ti: number, patch: Partial<Target>): void =>
+    setAnalyser(ai, { targets: draft.analysers[ai].targets.map((t, idx) => (idx === ti ? { ...t, ...patch } : t)) })
+
+  /**
+   * A new analyser on the next free port pair after the last one: 11000 -> 11001 suggests
+   * 11002 -> 11003, the way Synapse numbers its instruments. Every field can be changed.
+   */
+  const addAnalyser = (): void => {
+    const used = new Set(draft.analysers.flatMap((a) => [a.port, ...a.targets.map((t) => t.port)]))
+    used.add(draft.api.port)
+    const last = draft.analysers[draft.analysers.length - 1]
+    const lastTarget = last?.targets[0]
+    let port = last ? last.port + 2 : 8999
+    let targetPort = lastTarget ? lastTarget.port + 2 : 7999
+    while (used.has(port) || used.has(targetPort)) {
+      port += 2
+      targetPort += 2
+    }
+    const n = draft.analysers.length + 1
+    set({
+      analysers: [...draft.analysers, {
+        id: `analyser-${Date.now()}`,
+        name: `EDAN H60 ${n}`,
+        port,
+        enabled: true,
+        sendAck: false,
+        targets: [{
+          id: `target-${Date.now()}`,
+          name: lastTarget?.name ?? 'Stellar Synapse',
+          host: lastTarget?.host ?? '127.0.0.1',
+          port: targetPort,
+          enabled: true
+        }]
+      }]
+    })
+  }
+
+  // The same checks Axon makes when saving, shown while editing.
+  const clashes = (() => {
+    const out: string[] = []
+    const byPort = new Map<number, string[]>()
+    for (const a of draft.analysers.filter((x) => x.enabled)) byPort.set(a.port, [...(byPort.get(a.port) ?? []), a.name || 'An analyser'])
+    for (const [p, names] of byPort) {
+      if (names.length > 1) out.push(`${names.join(' and ')} both use port ${p}.`)
+      if (draft.api.enabled && p === draft.api.port) out.push(`${names[0]} uses port ${p}, which the API also uses.`)
+    }
+    return out
+  })()
+  const ip = real[0]?.address ?? listed[0]?.address
 
   const save = async (): Promise<void> => {
     try {
@@ -99,10 +148,11 @@ export function SettingsView(props: { settings: Settings; onSaved(s: Settings): 
       </div>
 
       <div className="card">
-        <h2>Analyser connection</h2>
+        <h2>Analysers</h2>
         <p className="muted">
-          Axon listens here and the analyser connects to it. On the EDAN H60, set the LIS transfer mode to MLLP and
-          enter the IP address and port shown below.
+          Each analyser connects to a port of its own on this PC, and Axon sends its results on to its own destination,
+          as if Axon were that analyser. On each EDAN H60, set the LIS transfer mode to MLLP and enter this PC's IP
+          address with that analyser's port.
         </p>
         <div className="addresses">
           <div className="addresses-head">
@@ -118,7 +168,6 @@ export function SettingsView(props: { settings: Settings; onSaved(s: Settings): 
           {listed.map((a) => (
             <div className={a.virtual ? 'address virtual' : 'address'} key={a.adapter + a.address}>
               <span className="address-ip">{a.address}</span>
-              <span className="address-port">port {draft.inbound.port}</span>
               <span className="address-adapter">{a.adapter}{a.virtual ? ' · virtual' : ''}</span>
               <button className="btn ghost small" onClick={() => copy(a.address)} aria-label={`Copy ${a.address}`}>
                 {copied === a.address ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
@@ -134,68 +183,93 @@ export function SettingsView(props: { settings: Settings; onSaved(s: Settings): 
             <p className="hint">This PC has more than one network connection. Use the address on the network the analyser is plugged into.</p>
           )}
         </div>
-        <div className="form-row">
-          <div>
-            <label className="field-label" htmlFor="in-port">Port</label>
-            <input
-              id="in-port" className="input short mono" inputMode="numeric" value={draft.inbound.port}
-              onChange={(e) => set({ inbound: { ...draft.inbound, port: Number(e.target.value.replace(/\D/g, '')) || 0 } })}
-            />
-          </div>
-          <label className="check inline">
-            <input
-              type="checkbox" role="switch" className="switch" checked={draft.inbound.sendAck}
-              onChange={(e) => set({ inbound: { ...draft.inbound, sendAck: e.target.checked } })}
-            />
-            <span><b>Acknowledge each message</b><i>Leave off unless the analyser reports upload failures.</i></span>
-          </label>
-        </div>
-      </div>
-
-      <div className="card">
-        <h2>Forward to</h2>
-        <p className="muted">
-          Axon connects to each of these as if it were the analyser and sends results in the analyser's own format.
-          For Stellar Synapse on this PC, use host 127.0.0.1 and the port of its EDAN H60 instrument (7999 by default).
-        </p>
-        {draft.targets.length === 0 && <p className="warn">No target yet, so results are stored here but not sent anywhere.</p>}
-        {draft.targets.map((t, i) => (
-          <div className="form-row target" key={t.id}>
-            <div className="grow">
-              <label className="field-label" htmlFor={`t-name-${i}`}>Name</label>
-              <input id={`t-name-${i}`} className="input" value={t.name} onChange={(e) => setTarget(i, { name: e.target.value })} />
+        {draft.analysers.length === 0 && <p className="warn">No analyser set up, so Axon is not listening for results.</p>}
+        {draft.analysers.map((a, ai) => (
+          <section className={a.enabled ? 'analyser' : 'analyser off'} key={a.id} aria-label={a.name || `Analyser ${ai + 1}`}>
+            <div className="form-row">
+              <span className="analyser-icon" aria-hidden="true"><Microscope size={18} /></span>
+              <div className="grow">
+                <label className="field-label" htmlFor={`a-name-${ai}`}>Analyser</label>
+                <input id={`a-name-${ai}`} className="input" value={a.name} onChange={(e) => setAnalyser(ai, { name: e.target.value })} />
+              </div>
+              <div>
+                <label className="field-label" htmlFor={`a-port-${ai}`}>Port on this PC</label>
+                <input
+                  id={`a-port-${ai}`} className="input short mono" inputMode="numeric" value={a.port}
+                  onChange={(e) => setAnalyser(ai, { port: Number(e.target.value.replace(/\D/g, '')) || 0 })}
+                />
+              </div>
+              <label className="check inline">
+                <input type="checkbox" role="switch" className="switch" checked={a.enabled} onChange={(e) => setAnalyser(ai, { enabled: e.target.checked })} />
+                <span><b>Listening</b></span>
+              </label>
+              <button
+                className="btn icon" aria-label={`Remove ${a.name}`} title="Remove analyser"
+                onClick={() => set({ analysers: draft.analysers.filter((_, idx) => idx !== ai) })}
+              >
+                <Trash2 size={15} />
+              </button>
             </div>
-            <div className="grow">
-              <label className="field-label" htmlFor={`t-host-${i}`}>Host or IP address</label>
-              <input id={`t-host-${i}`} className="input mono" value={t.host} onChange={(e) => setTarget(i, { host: e.target.value })} />
-            </div>
-            <div>
-              <label className="field-label" htmlFor={`t-port-${i}`}>Port</label>
+            {a.enabled && ip && (
+              <p className="hint">On this H60, enter <span className="mono">{ip}</span> port <span className="mono">{a.port}</span>.</p>
+            )}
+            <label className="check">
               <input
-                id={`t-port-${i}`} className="input short mono" inputMode="numeric" value={t.port}
-                onChange={(e) => setTarget(i, { port: Number(e.target.value.replace(/\D/g, '')) || 0 })}
+                type="checkbox" role="switch" className="switch" checked={a.sendAck}
+                onChange={(e) => setAnalyser(ai, { sendAck: e.target.checked })}
               />
-            </div>
-            <label className="check inline">
-              <input type="checkbox" role="switch" className="switch" checked={t.enabled} onChange={(e) => setTarget(i, { enabled: e.target.checked })} />
-              <span><b>Enabled</b></span>
+              <span><b>Acknowledge each message</b><i>Leave off unless the analyser reports upload failures.</i></span>
             </label>
-            <button
-              className="btn icon" aria-label={`Remove ${t.name}`} title="Remove"
-              onClick={() => set({ targets: draft.targets.filter((_, idx) => idx !== i) })}
-            >
-              <Trash2 size={15} />
-            </button>
-          </div>
+
+            <div className="sends-to">
+              <span className="field-label">Sends to</span>
+              {a.targets.length === 0 && <p className="warn">Nowhere yet, so this analyser's results are stored here but not sent on.</p>}
+              {a.targets.map((t, ti) => (
+                <div className="form-row target" key={t.id}>
+                  <div className="grow">
+                    <label className="field-label" htmlFor={`t-name-${ai}-${ti}`}>Name</label>
+                    <input id={`t-name-${ai}-${ti}`} className="input" value={t.name} onChange={(e) => setTarget(ai, ti, { name: e.target.value })} />
+                  </div>
+                  <div className="grow">
+                    <label className="field-label" htmlFor={`t-host-${ai}-${ti}`}>Host or IP address</label>
+                    <input id={`t-host-${ai}-${ti}`} className="input mono" value={t.host} onChange={(e) => setTarget(ai, ti, { host: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="field-label" htmlFor={`t-port-${ai}-${ti}`}>Port</label>
+                    <input
+                      id={`t-port-${ai}-${ti}`} className="input short mono" inputMode="numeric" value={t.port}
+                      onChange={(e) => setTarget(ai, ti, { port: Number(e.target.value.replace(/\D/g, '')) || 0 })}
+                    />
+                  </div>
+                  <label className="check inline">
+                    <input type="checkbox" role="switch" className="switch" checked={t.enabled} onChange={(e) => setTarget(ai, ti, { enabled: e.target.checked })} />
+                    <span><b>Enabled</b></span>
+                  </label>
+                  <button
+                    className="btn icon" aria-label={`Remove ${t.name}`} title="Remove"
+                    onClick={() => setAnalyser(ai, { targets: a.targets.filter((_, idx) => idx !== ti) })}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              ))}
+              <button
+                className="btn small"
+                onClick={() => setAnalyser(ai, {
+                  targets: [...a.targets, { id: `target-${Date.now()}`, name: 'Stellar Synapse', host: '127.0.0.1', port: 7999, enabled: true }]
+                })}
+              >
+                <Plus size={14} /> Add destination
+              </button>
+            </div>
+          </section>
         ))}
-        <button
-          className="btn"
-          onClick={() => set({
-            targets: [...draft.targets, { id: `target-${Date.now()}`, name: 'Stellar Synapse', host: '127.0.0.1', port: 7999, enabled: true }]
-          })}
-        >
-          <Plus size={15} /> Add target
-        </button>
+        {clashes.map((c) => <p className="warn" key={c}>{c} Give each analyser a port of its own.</p>)}
+        <button className="btn" onClick={addAnalyser}><Plus size={15} /> Add analyser</button>
+        <p className="hint">
+          For Stellar Synapse, use the port of that analyser's instrument in Synapse, and host 127.0.0.1 when Synapse runs
+          on this PC.
+        </p>
       </div>
 
       <div className="card">
@@ -234,7 +308,7 @@ export function SettingsView(props: { settings: Settings; onSaved(s: Settings): 
         <div className="savebar" role="region" aria-label="Unsaved changes">
           <span>You have changes that are not saved yet.</span>
           <button className="btn" onClick={() => setDraft(stored)}>Discard</button>
-          <button className="btn btn-primary" onClick={() => void save()}>Save changes</button>
+          <button className="btn btn-primary" onClick={() => void save()} disabled={clashes.length > 0}>Save changes</button>
         </div>
       )}
     </section>

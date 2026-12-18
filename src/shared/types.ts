@@ -161,6 +161,9 @@ export interface SampleSummary {
   resendNeeded: boolean
   alertCount: number
   criticalCount: number
+  /** Which configured analyser it came from (its id), and that analyser's name now. */
+  analyserId: string
+  analyser: string
   /** A few headline values for the worklist row. */
   headline: Record<string, { value: string; flag: string }>
 }
@@ -190,13 +193,27 @@ export interface Target {
   enabled: boolean
 }
 
-export interface Settings {
-  inbound: {
-    port: number
-    /** Reply ACK^R01 to the analyser. Off by default (Synapse does not ACK the H60). */
-    sendAck: boolean
-  }
+/**
+ * One analyser connected to Axon. Each has a port of its own on this PC, so results are
+ * told apart by where they arrive rather than by an address that may change, and its own
+ * destinations: an H60 on port 11000 can go to Synapse 11001 while another on 11002 goes
+ * to Synapse 11003.
+ */
+export interface Analyser {
+  id: string
+  name: string
+  /** Port on this PC the analyser connects to. */
+  port: number
+  /** Off: Axon does not listen for this analyser (its queued results are still sent). */
+  enabled: boolean
+  /** Reply ACK^R01 to the analyser. Off by default (Synapse does not ACK the H60). */
+  sendAck: boolean
+  /** Where this analyser's results are sent, and only this analyser's. */
   targets: Target[]
+}
+
+export interface Settings {
+  analysers: Analyser[]
   hold: {
     /** Keep critical samples in Axon until a reviewer releases them. */
     critical: boolean
@@ -221,9 +238,20 @@ export interface TargetStatus {
   pending: number
 }
 
-export interface Status {
-  inbound: { listening: boolean; port: number; analysers: string[]; error: string }
+export interface AnalyserStatus {
+  id: string
+  name: string
+  port: number
+  enabled: boolean
+  listening: boolean
+  /** Addresses of the analysers connected right now. */
+  connectedFrom: string[]
+  error: string
   targets: TargetStatus[]
+}
+
+export interface Status {
+  analysers: AnalyserStatus[]
   api: { listening: boolean; port: number; error: string }
   counts: { total: number; critical: number; abnormal: number; held: number; unreviewed: number; failed: number; sent: number }
 }
@@ -247,6 +275,8 @@ export interface LogEntry {
 export interface SampleFilter {
   view?: 'all' | 'critical' | 'abnormal' | 'held' | 'unreviewed' | 'failed'
   search?: string
+  /** Only results from this analyser (its id). */
+  analyser?: string
   limit?: number
 }
 
@@ -264,7 +294,8 @@ export interface AxonApi {
   getLog(): Promise<LogEntry[]>
   /** This PC's current IPv4 addresses, read afresh on every call. */
   getAddresses(): Promise<NetworkAddress[]>
-  simulate(kind: 'normal' | 'abnormal' | 'critical' | 'dengue' | 'suspect' | 'faulty'): Promise<void>
+  /** Send a made-up result into one analyser's port (the first one when none is named). */
+  simulate(kind: 'normal' | 'abnormal' | 'critical' | 'dengue' | 'suspect' | 'faulty', analyserId?: string): Promise<void>
   /** Load a batch of varied made-up samples with histograms and a scattergram, so
    * someone trying Axon out has something to review. Returns how many were added. */
   seedShowcase(): Promise<number>

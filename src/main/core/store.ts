@@ -70,6 +70,22 @@ export class Store {
     this.db = new DatabaseSync(path)
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
     this.db.exec(SCHEMA)
+    // Added when Axon took more than one analyser; databases from before get it in place.
+    const columns = (this.db.prepare('PRAGMA table_info(samples)').all() as Row[]).map((c) => s(c.name))
+    if (!columns.includes('analyser_id')) this.db.exec("ALTER TABLE samples ADD COLUMN analyser_id TEXT NOT NULL DEFAULT ''")
+    this.db.exec('CREATE INDEX IF NOT EXISTS ix_samples_analyser ON samples(analyser_id)')
+  }
+
+  /** Turns an analyser id into its name as configured now; set by the engine. */
+  analyserName: (id: string) => string = () => ''
+
+  /** Give results stored before analysers had ids to the analyser they came from. */
+  assignUnassigned(analyserId: string): number {
+    return Number(this.stmt("UPDATE samples SET analyser_id = ? WHERE analyser_id = ''").run(analyserId).changes)
+  }
+
+  analyserOf(id: number): string {
+    return s(this.one('SELECT analyser_id FROM samples WHERE id = ?', id)?.analyser_id)
   }
 
   close(): void {
@@ -111,15 +127,15 @@ export class Store {
 
   // ---- Samples --------------------------------------------------------------
 
-  insertSample(parsed: ParsedSample, raw: Buffer, receivedAt: string): number {
+  insertSample(parsed: ParsedSample, raw: Buffer, receivedAt: string, analyserId = ''): number {
     this.db.exec('BEGIN')
     try {
       const id = this.run(
         `INSERT INTO samples (sample_id, alt_sample_id, patient_id, patient_name, sex, instrument, control_id,
-           measured_at, received_at, level, delivery, messages, raw)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'normal', 'none', ?, ?)`,
+           measured_at, received_at, level, delivery, messages, raw, analyser_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'normal', 'none', ?, ?, ?)`,
         parsed.sampleId, parsed.altSampleId, parsed.patientId, parsed.patientName, parsed.sex,
-        parsed.instrument, parsed.controlId, parsed.measuredAt, receivedAt, JSON.stringify(parsed.messages), raw
+        parsed.instrument, parsed.controlId, parsed.measuredAt, receivedAt, JSON.stringify(parsed.messages), raw, analyserId
       )
       for (const o of parsed.observations) {
         this.run(
@@ -300,7 +316,8 @@ export class Store {
       level: s(r.level) as Level, delivery: s(r.delivery) as DeliveryState,
       reviewedBy: s(r.reviewed_by), reviewedAt: s(r.reviewed_at),
       edited: n(r.edited) === 1, resendNeeded: n(r.resend_needed) === 1,
-      alertCount: n(counts?.total), criticalCount: n(counts?.crit), headline
+      alertCount: n(counts?.total), criticalCount: n(counts?.crit), headline,
+      analyserId: s(r.analyser_id), analyser: this.analyserName(s(r.analyser_id))
     }
   }
 
@@ -318,6 +335,10 @@ export class Store {
     if (q) {
       where.push('(sample_id LIKE ? OR patient_id LIKE ? OR patient_name LIKE ?)')
       params.push(`%${q}%`, `%${q}%`, `%${q}%`)
+    }
+    if (filter.analyser) {
+      where.push('analyser_id = ?')
+      params.push(filter.analyser)
     }
     const sql = `SELECT * FROM samples ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`
     return this.all(sql, ...params, Math.min(filter.limit ?? 300, 2000)).map((r) => this.summary(r))

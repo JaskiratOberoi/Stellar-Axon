@@ -104,9 +104,13 @@ function flushStale(): void {
 
 function updateTrayTip(): void {
   if (!tray || !engine) return
-  const s = engine.getStatus()
-  const listening = s.inbound.listening ? `receiving on port ${s.inbound.port}` : 'not receiving: open Axon'
-  tray.setToolTip(`Stellar Axon: ${listening}`)
+  const on = engine.getStatus().analysers.filter((a) => a.enabled)
+  const listening = on.filter((a) => a.listening)
+  const text = on.length === 0 ? 'no analyser switched on'
+    : listening.length === on.length ? (on.length === 1 ? `receiving on port ${on[0].port}` : `receiving from ${on.length} analysers`)
+      : `${on.length - listening.length} of ${on.length} analysers not receiving: open Axon`
+  // Windows cuts tray tooltips at 127 characters.
+  tray.setToolTip(`Stellar Axon: ${text}`.slice(0, 127))
 }
 
 function createTray(): void {

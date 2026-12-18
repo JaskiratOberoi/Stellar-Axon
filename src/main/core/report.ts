@@ -305,7 +305,7 @@ export function reportHtml(sample: SampleDetail, opts: { generatedAt: string; ve
     ['Patient ID', sample.patientId || '—'],
     ['Sex', sample.sex || '—'],
     ['Sample ID', sample.sampleId],
-    ['Analyser', sample.instrument || '—'],
+    ['Analyser', sample.analyser || sample.instrument || '—'],
     ['Measured', dateTimeOf(sample.measuredAt) || '—'],
     ['Received', dateTimeOf(sample.receivedAt) || '—'],
     ['Reviewed', sample.reviewedAt ? `${sample.reviewedBy}, ${dateTimeOf(sample.reviewedAt)}` : 'Not yet reviewed']

@@ -140,7 +140,11 @@ export function App() {
   }
 
   const c = status?.counts
-  const inbound = status?.inbound
+  const analysers = (status?.analysers ?? []).filter((a) => a.enabled)
+  const targets = analysers.flatMap((a) => a.targets).filter((t) => t.lastError !== 'Disabled')
+  const connectionTrouble = !!status && (analysers.length === 0 || analysers.some((a) => !a.listening) || targets.some((t) => !t.connected))
+  const queued = targets.reduce((n, t) => n + t.pending, 0)
+  const single = analysers.length === 1 ? analysers[0] : null
   return (
     <div className="app">
       <nav className="rail" aria-label="Main">
@@ -162,7 +166,7 @@ export function App() {
           >
             <n.icon size={18} /> {n.label}
             {n.id === 'worklist' && c && c.unreviewed > 0 && <span className="count" key={c.unreviewed}>{c.unreviewed}</span>}
-            {n.id === 'activity' && status && (!inbound?.listening || status.targets.some((t) => !t.connected && t.lastError !== 'Disabled')) && (
+            {n.id === 'activity' && connectionTrouble && (
               <span className="count count-bad" aria-label="Connection problem">!</span>
             )}
           </button>
@@ -205,29 +209,50 @@ export function App() {
       <div className="main">
         <header className="topbar">
           <div className="path" role="group" aria-label="Signal path">
-            <Node
-              tone={!inbound ? 'idle' : !inbound.listening ? 'bad' : inbound.analysers.length > 0 ? 'ok' : 'idle'}
-              label="Analyser"
-              text={
-                !inbound ? '…'
-                  : !inbound.listening ? inbound.error || 'Not listening'
-                    : inbound.analysers.length > 0 ? 'Connected' : `Waiting on port ${inbound.port}`
-              }
-              onClick={() => setView('activity')}
-            />
-            <Wire live={!!inbound?.listening} pulse={pulse} />
+            {!status ? (
+              <Node tone="idle" label="Analyser" text="…" onClick={() => setView('activity')} />
+            ) : analysers.length === 0 ? (
+              <Node tone="idle" label="Analyser" text="None set up" onClick={() => setView('settings')} />
+            ) : single ? (
+              <Node
+                tone={!single.listening ? 'bad' : single.connectedFrom.length > 0 ? 'ok' : 'idle'}
+                label={single.name}
+                text={!single.listening ? single.error || 'Not listening' : single.connectedFrom.length > 0 ? 'Connected' : `Waiting on port ${single.port}`}
+                onClick={() => setView('activity')}
+              />
+            ) : (
+              // Several analysers: one summary, so the bar never overflows; Connections has each one.
+              <Node
+                tone={analysers.some((a) => !a.listening) ? 'bad' : analysers.every((a) => a.connectedFrom.length > 0) ? 'ok' : 'idle'}
+                label={`${analysers.length} analysers`}
+                text={
+                  analysers.some((a) => !a.listening) ? `${analysers.filter((a) => !a.listening).length} not listening`
+                    : `${analysers.filter((a) => a.connectedFrom.length > 0).length} of ${analysers.length} connected`
+                }
+                onClick={() => setView('activity')}
+              />
+            )}
+            <Wire live={analysers.some((a) => a.listening)} pulse={pulse} />
             <span className="path-core" title="Axon"><BrandMark size={22} /></span>
-            <Wire live={!!status?.targets.some((t) => t.connected)} pulse={pulse} late />
-            {status?.targets.length === 0 && <Node tone="idle" label="Forwarding" text="No target set up" onClick={() => setView('settings')} />}
-            {status?.targets.map((t) => (
+            <Wire live={targets.some((t) => t.connected)} pulse={pulse} late />
+            {status && targets.length === 0 && <Node tone="idle" label="Forwarding" text="No destination set up" onClick={() => setView('settings')} />}
+            {single && targets.map((t) => (
               <Node
                 key={t.id}
-                tone={t.lastError === 'Disabled' ? 'idle' : t.connected ? 'ok' : 'bad'}
+                tone={t.connected ? 'ok' : 'bad'}
                 label={t.name}
                 text={t.connected ? (t.pending > 0 ? `${t.pending} queued` : 'Connected') : `${t.lastError || 'Connecting'}${t.pending > 0 ? ` · ${t.pending} queued` : ''}`}
                 onClick={() => setView('activity')}
               />
             ))}
+            {!single && targets.length > 0 && (
+              <Node
+                tone={targets.every((t) => t.connected) ? 'ok' : 'bad'}
+                label="Forwarding"
+                text={`${targets.filter((t) => t.connected).length} of ${targets.length} connected${queued > 0 ? ` · ${queued} queued` : ''}`}
+                onClick={() => setView('activity')}
+              />
+            )}
           </div>
           <div className="spacer" />
           {c && (
@@ -247,6 +272,7 @@ export function App() {
                 samples={samples}
                 filter={filter}
                 counts={c}
+                analysers={status?.analysers}
                 selectedId={selectedId}
                 onFilter={setFilter}
                 onSelect={select}

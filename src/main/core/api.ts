@@ -8,7 +8,7 @@ import type { Store } from './store'
  * pull JSON than receive analyser messages.
  *
  *   GET /api/v1/health                          (no key needed)
- *   GET /api/v1/samples?view=&search=&limit=    worklist summaries
+ *   GET /api/v1/samples?view=&search=&analyser=&limit=    worklist summaries (analyser = its id)
  *   GET /api/v1/samples/{id}                    one sample: values, flags, alerts, edits, graphs
  *   GET /api/v1/samples/by-sample-id/{barcode}  every run recorded for a barcode
  *
@@ -116,6 +116,7 @@ export class ApiServer {
         const filter: SampleFilter = {
           view: (url.searchParams.get('view') as SampleFilter['view']) || 'all',
           search: url.searchParams.get('search') || '',
+          analyser: url.searchParams.get('analyser') || undefined,
           limit: Number(url.searchParams.get('limit')) || 100
         }
         return send(200, { samples: this.store.list(filter) })

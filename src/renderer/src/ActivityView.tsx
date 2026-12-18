@@ -25,79 +25,107 @@ export function ActivityView(props: { status: Status | null; onError(e: string):
     return window.axon.onChanged(load)
   }, [])
 
-  const inbound = status?.inbound
-  const inTone: Tone = !inbound ? 'idle' : !inbound.listening ? 'bad' : inbound.analysers.length > 0 ? 'ok' : 'idle'
+  const analysers = status?.analysers ?? []
+  const listening = analysers.filter((a) => a.enabled)
+  const [testInto, setTestInto] = useState<string>('')
+  const into = listening.find((a) => a.id === testInto) ?? listening[0]
   return (
     <section className="page">
-      <div className="page-head"><h1>Connections</h1></div>
+      <div className="page-head">
+        <h1>Connections</h1>
+        <p className="page-sub">{status ? `${status.counts.total} results stored · ${status.counts.sent} sent on` : '…'}</p>
+      </div>
 
-      <div className="flow">
-        <div className={`stop stop-${inTone}`}>
-          <span className="stop-icon"><Microscope size={20} /></span>
-          <h2>EDAN H60</h2>
-          <p>
-            {!inbound ? '…'
-              : !inbound.listening ? `Not listening: ${inbound.error}`
-                : inbound.analysers.length > 0 ? `Connected from ${inbound.analysers.join(', ')}`
-                  : `Waiting for the analyser on port ${inbound.port}`}
-          </p>
-        </div>
+      {status && analysers.length === 0 && (
+        <p className="section-text warn">
+          No analyser is set up, so Axon is not listening for results. <button className="link" onClick={props.onOpenSettings}>Add one in Settings</button>
+        </p>
+      )}
+      <div className="lanes">
+        {analysers.map((a) => {
+          const inTone: Tone = !a.enabled ? 'idle' : !a.listening ? 'bad' : a.connectedFrom.length > 0 ? 'ok' : 'idle'
+          return (
+            <div className="flow lane" key={a.id}>
+              <div className={`stop stop-${inTone}`}>
+                <span className="stop-icon"><Microscope size={20} /></span>
+                <h2>{a.name}</h2>
+                <p>
+                  {!a.enabled ? 'Switched off in Settings'
+                    : !a.listening ? `Not listening: ${a.error}`
+                      : a.connectedFrom.length > 0 ? `Connected from ${a.connectedFrom.join(', ')} on port ${a.port}`
+                        : `Waiting on port ${a.port}`}
+                </p>
+              </div>
 
-        <span className={inbound?.listening ? 'link-line live' : 'link-line'} aria-hidden="true" />
+              <span className={a.listening ? 'link-line live' : 'link-line'} aria-hidden="true" />
+              <div className="stop stop-core lane-core" title="Axon">
+                <BrandMark size={30} />
+                <p>Axon</p>
+              </div>
 
-        <div className="stop stop-core">
-          <BrandMark size={40} />
-          <h2>Axon</h2>
-          <p>{status ? `${status.counts.total} stored · ${status.counts.sent} sent on` : '…'}</p>
-        </div>
-
-        <div className="outs">
-          {status?.targets.length === 0 && (
-            <div className="out">
-              <span className="link-line" aria-hidden="true" />
-              <div className="stop stop-idle">
-                <span className="stop-icon"><Server size={20} /></span>
-                <h2>No forwarding target</h2>
-                <p>Results are stored here but not sent anywhere.</p>
-                <button className="link" onClick={props.onOpenSettings}>Add one in Settings</button>
+              <div className="outs">
+                {a.targets.length === 0 && (
+                  <div className="out">
+                    <span className="link-line" aria-hidden="true" />
+                    <div className="stop stop-idle">
+                      <span className="stop-icon"><Server size={20} /></span>
+                      <h2>No destination</h2>
+                      <p>This analyser's results are stored here but not sent on.</p>
+                      <button className="link" onClick={props.onOpenSettings}>Add one in Settings</button>
+                    </div>
+                  </div>
+                )}
+                {a.targets.map((t) => {
+                  const tone: Tone = t.lastError === 'Disabled' ? 'idle' : t.connected ? 'ok' : 'bad'
+                  return (
+                    <div className="out" key={t.id}>
+                      <span className={t.connected ? 'link-line live' : tone === 'bad' ? 'link-line broken' : 'link-line'} aria-hidden="true" />
+                      <div className={`stop stop-${tone}`}>
+                        <span className="stop-icon"><Server size={20} /></span>
+                        <h2>{t.name}</h2>
+                        <p>
+                          {t.connected ? 'Connected' : t.lastError || 'Connecting'}
+                          {t.pending > 0 ? ` · ${t.pending} waiting to be sent` : ''}
+                        </p>
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
             </div>
-          )}
-          {status?.targets.map((t) => {
-            const tone: Tone = t.lastError === 'Disabled' ? 'idle' : t.connected ? 'ok' : 'bad'
-            return (
-              <div className="out" key={t.id}>
-                <span className={t.connected ? 'link-line live' : tone === 'bad' ? 'link-line broken' : 'link-line'} aria-hidden="true" />
-                <div className={`stop stop-${tone}`}>
-                  <span className="stop-icon"><Server size={20} /></span>
-                  <h2>{t.name}</h2>
-                  <p>
-                    {t.connected ? 'Connected' : t.lastError || 'Connecting'}
-                    {t.pending > 0 ? ` · ${t.pending} waiting to be sent` : ''}
-                  </p>
-                </div>
-              </div>
-            )
-          })}
-          <div className="out">
-            <span className={status?.api.listening ? 'link-line live' : 'link-line'} aria-hidden="true" />
-            <div className={`stop stop-${!status ? 'idle' : status.api.listening ? 'ok' : status.api.error ? 'bad' : 'idle'}`}>
-              <span className="stop-icon"><Braces size={20} /></span>
-              <h2>API</h2>
-              <p>{!status ? '…' : status.api.listening ? `Listening on port ${status.api.port}` : status.api.error || 'Switched off'}</p>
-            </div>
-          </div>
+          )
+        })}
+      </div>
+
+      <div className="flow api-lane">
+        <div className={`stop stop-${!status ? 'idle' : status.api.listening ? 'ok' : status.api.error ? 'bad' : 'idle'}`}>
+          <span className="stop-icon"><Braces size={20} /></span>
+          <h2>API</h2>
+          <p>{!status ? '…' : status.api.listening ? `Listening on port ${status.api.port}` : status.api.error || 'Switched off'}</p>
         </div>
       </div>
 
       <h2 className="section-title">Send a test result</h2>
       <p className="section-text">
-        Sends a made-up EDAN H60 result into Axon's analyser port, so you can check the whole path without the
-        instrument. Test results are forwarded like real ones; their sample IDs start with SIM.
+        Sends a made-up EDAN H60 result into {listening.length > 1 ? 'an analyser' : "the analyser"}'s port on Axon, so you can
+        check the whole path without the instrument. Test results are forwarded like real ones; their sample IDs start
+        with SIM.
       </p>
+      {listening.length > 1 && (
+        <div className="chips test-into" role="radiogroup" aria-label="Send into">
+          {listening.map((a) => (
+            <button
+              key={a.id} role="radio" aria-checked={into?.id === a.id}
+              className={into?.id === a.id ? 'chip on' : 'chip'} onClick={() => setTestInto(a.id)}
+            >
+              {a.name} <span className="chip-count">{a.port}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="tests">
         {TESTS.map((t) => (
-          <button key={t.kind} className="test" onClick={() => void window.axon.simulate(t.kind).catch((e) => props.onError(errorText(e)))}>
+          <button key={t.kind} className="test" onClick={() => void window.axon.simulate(t.kind, into?.id).catch((e) => props.onError(errorText(e)))}>
             <b>{t.label}</b>
             <span>{t.text}</span>
           </button>

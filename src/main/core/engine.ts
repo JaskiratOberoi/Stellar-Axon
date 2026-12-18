@@ -2,14 +2,16 @@ import { networkInterfaces } from 'node:os'
 import { EventEmitter } from 'node:events'
 import { connect } from 'node:net'
 import { join } from 'node:path'
-import type { LogEntry, NetworkAddress, SampleDetail, SampleFilter, SampleSummary, Settings, Status } from '../../shared/types'
+import type {
+  Analyser, LogEntry, NetworkAddress, SampleDetail, SampleFilter, SampleSummary, Settings, Status, Target, TargetStatus
+} from '../../shared/types'
 import { ApiServer } from './api'
 import { parseEdanH60, rewriteEdited } from './edanH60'
 import { Forwarder } from './forwarder'
 import { mllpFrame } from './hl7'
 import { Inbound } from './inbound'
 import { evaluate } from './rules'
-import { SettingsFile } from './settings'
+import { SettingsFile, problemsWith } from './settings'
 import { buildShowcaseMessages, buildSimulated, type SimKind } from './simulator'
 import { Store } from './store'
 
@@ -22,29 +24,71 @@ const VIRTUAL_ADAPTER = /vEthernet|virtual|vmware|vbox|hyper-v|wsl|docker|loopba
 export class Engine extends EventEmitter {
   readonly store: Store
   private settingsFile: SettingsFile
-  private inbound: Inbound
+  /** One listener per enabled analyser, keyed by the analyser's id. */
+  private inbounds = new Map<string, Inbound>()
   private forwarder: Forwarder
   private api: ApiServer
   private changeTimer: NodeJS.Timeout | null = null
   private started = false
   private stopped = false
+  private onLog: (kind: LogEntry['kind'], text: string) => void
 
   constructor(dataDir: string, version = '0.0.0', dbPath?: string) {
     super()
     this.settingsFile = new SettingsFile(dataDir)
     this.store = new Store(dbPath ?? join(dataDir, 'axon.db'))
-    const onLog = (kind: LogEntry['kind'], text: string): void => {
+    this.store.analyserName = (id) => this.analyser(id)?.name ?? ''
+    // Results stored before Axon had more than one analyser came from the first one.
+    const first = this.settingsFile.get().analysers[0]
+    if (first) this.store.assignUnassigned(first.id)
+    this.onLog = (kind, text) => {
       if (this.stopped) return
       this.store.log(kind, text)
       this.changed()
     }
+    const onLog = this.onLog
     const onChange = (): void => this.changed()
-    this.inbound = new Inbound(
-      { onMessage: (body, from) => this.ingest(body, from), onLog, onChange },
-      () => this.settingsFile.get().inbound.sendAck
-    )
-    this.forwarder = new Forwarder(this.store, () => this.settingsFile.get().targets, { onLog, onChange })
+    // Every analyser's targets, so results queued for one are sent even while it is switched off.
+    const allTargets = (): Target[] => this.settingsFile.get().analysers.flatMap((a) => a.targets)
+    this.forwarder = new Forwarder(this.store, allTargets, { onLog, onChange })
     this.api = new ApiServer(this.store, () => this.settingsFile.get().api.key, version, onLog)
+  }
+
+  private analyser(id: string): Analyser | undefined {
+    return this.settingsFile.get().analysers.find((a) => a.id === id)
+  }
+
+  /**
+   * Make the listeners match the settings: open one for each enabled analyser, move one
+   * whose port changed, close those removed or switched off. One per analyser, never two.
+   */
+  private async syncListeners(): Promise<void> {
+    const wanted = this.settingsFile.get().analysers.filter((a) => a.enabled)
+    const ids = new Set(wanted.map((a) => a.id))
+    for (const [id, inbound] of this.inbounds) {
+      if (!ids.has(id)) {
+        this.inbounds.delete(id)
+        await inbound.stop()
+      }
+    }
+    for (const a of wanted) {
+      let inbound = this.inbounds.get(a.id)
+      if (inbound && inbound.port === a.port) continue
+      if (!inbound) {
+        const id = a.id
+        const name = (): string => this.analyser(id)?.name ?? 'Analyser'
+        inbound = new Inbound(
+          {
+            onMessage: (body, from) => this.ingest(body, from, undefined, id),
+            onLog: (kind, text) => this.onLog(kind, `${name()}: ${text}`),
+            onChange: () => this.changed()
+          },
+          () => this.analyser(id)?.sendAck ?? false
+        )
+        this.inbounds.set(id, inbound)
+      }
+      await inbound.start(a.port)
+    }
   }
 
   /** Coalesce bursts of updates into one UI refresh. */
@@ -61,7 +105,7 @@ export class Engine extends EventEmitter {
     if (this.started || this.stopped) return
     this.started = true
     const s = this.settingsFile.get()
-    await this.inbound.start(s.inbound.port)
+    await this.syncListeners()
     if (s.api.enabled) await this.api.start(s.api.port, s.api.network)
     this.forwarder.start()
   }
@@ -73,7 +117,9 @@ export class Engine extends EventEmitter {
     this.stopping ??= (async () => {
       this.stopped = true
       this.forwarder.stop()
-      await this.inbound.stop()
+      const listeners = [...this.inbounds.values()]
+      this.inbounds.clear()
+      await Promise.all(listeners.map((l) => l.stop()))
       await this.api.stop()
       if (this.changeTimer) clearTimeout(this.changeTimer)
       this.changeTimer = null
@@ -85,11 +131,15 @@ export class Engine extends EventEmitter {
 
   // ---- Intake ---------------------------------------------------------------
 
-  /** Record one analyser message, assess it, and forward or hold it. */
-  ingest(body: Buffer, from: string, receivedAt?: string): number {
+  /**
+   * Record one analyser message, assess it, and forward or hold it. `analyserId` says which
+   * configured analyser it came from; left out, it is the first one.
+   */
+  ingest(body: Buffer, from: string, receivedAt?: string, analyserId?: string): number {
     const parsed = parseEdanH60(body)
     if (!parsed.sampleId) parsed.sampleId = '(no sample id)'
-    const id = this.store.insertSample(parsed, body, receivedAt ?? new Date().toISOString())
+    const source = analyserId ?? this.settingsFile.get().analysers[0]?.id ?? ''
+    const id = this.store.insertSample(parsed, body, receivedAt ?? new Date().toISOString(), source)
     const level = this.assess(id)
     const hold = this.settingsFile.get().hold
     const held = (level === 'critical' && (hold.critical || hold.abnormal)) || (level === 'abnormal' && hold.abnormal)
@@ -131,14 +181,16 @@ export class Engine extends EventEmitter {
     return level
   }
 
-  /** Queue the sample's current version for every enabled target. */
+  /** Queue the sample's current version for every enabled target of the analyser it came from. */
   private enqueue(id: number): void {
     const raw = this.store.rawOf(id)
     if (!raw) return
     const edits = this.store.editedValues(id)
     const payload = edits.size > 0 ? rewriteEdited(raw, edits) : raw
     const at = new Date().toISOString()
-    for (const t of this.settingsFile.get().targets) {
+    const source = this.analyser(this.store.analyserOf(id))
+    if (!source) this.store.log('warn', `Sample ${id}: the analyser it came from is no longer set up, so it has nowhere to go`)
+    for (const t of source?.targets ?? []) {
       if (t.enabled) this.store.addDelivery(id, t.id, t.name, edits.size > 0 ? 'edited' : 'original', payload, at)
     }
     this.store.setResendNeeded(id, false)
@@ -227,13 +279,12 @@ export class Engine extends EventEmitter {
   }
 
   async saveSettings(next: Settings): Promise<Settings> {
+    const problems = problemsWith(this.settingsFile.preview(next))
+    if (problems.length > 0) throw new Error(problems.join(' '))
     const before = this.settingsFile.get()
     const after = this.settingsFile.save(next)
     if (!this.started) return after
-    if (after.inbound.port !== before.inbound.port) {
-      await this.inbound.stop()
-      await this.inbound.start(after.inbound.port)
-    }
+    await this.syncListeners()
     const apiChanged = after.api.enabled !== before.api.enabled || after.api.port !== before.api.port || after.api.network !== before.api.network
     if (apiChanged) {
       await this.api.stop()
@@ -246,9 +297,18 @@ export class Engine extends EventEmitter {
 
   getStatus(): Status {
     const s = this.settingsFile.get()
+    const targets = new Map(this.forwarder.status().map((t) => [t.id, t]))
     return {
-      inbound: { listening: this.inbound.listening, port: s.inbound.port, analysers: this.inbound.analysers(), error: this.inbound.error },
-      targets: this.forwarder.status(),
+      analysers: s.analysers.map((a) => {
+        const inbound = this.inbounds.get(a.id)
+        return {
+          id: a.id, name: a.name, port: a.port, enabled: a.enabled,
+          listening: !!inbound?.listening,
+          connectedFrom: inbound?.analysers() ?? [],
+          error: a.enabled ? inbound?.error ?? '' : 'Switched off',
+          targets: a.targets.map((t) => targets.get(t.id)).filter((t): t is TargetStatus => !!t)
+        }
+      }),
       api: { listening: this.api.listening, port: s.api.port, error: s.api.enabled ? this.api.error : 'Switched off' },
       counts: this.store.counts()
     }
@@ -271,8 +331,11 @@ export class Engine extends EventEmitter {
     return found.sort((a, b) => Number(a.virtual) - Number(b.virtual) || a.adapter.localeCompare(b.adapter))
   }
 
-  simulate(kind: SimKind): Promise<void> {
-    const port = this.settingsFile.get().inbound.port
+  simulate(kind: SimKind, analyserId?: string): Promise<void> {
+    const list = this.settingsFile.get().analysers.filter((a) => a.enabled)
+    const target = list.find((a) => a.id === analyserId) ?? list[0]
+    if (!target) return Promise.reject(new Error('No analyser is switched on in Settings, so there is no port to send to'))
+    const port = target.port
     return new Promise((resolve, reject) => {
       const socket = connect({ host: '127.0.0.1', port })
       socket.once('error', (e) => reject(new Error(`Could not reach Axon's analyser port ${port}: ${e.message}`)))

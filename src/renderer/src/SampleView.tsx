@@ -71,7 +71,7 @@ export function SampleView(props: { sample: SampleDetail | null; reviewer: strin
               {sample.patientId && sample.patientId !== sample.sampleId ? ` · Patient ID ${sample.patientId}` : ''}
               {sample.sex ? ` · ${sample.sex}` : ''}
               {' · '}
-              {sample.instrument || 'Analyser'} · {dateTimeOf(sample.measuredAt || sample.receivedAt)}
+              {sample.analyser || sample.instrument || 'Analyser'} · {dateTimeOf(sample.measuredAt || sample.receivedAt)}
             </div>
           </div>
           <div className="detail-actions">
@@ -316,7 +316,7 @@ function History({ sample }: { sample: SampleDetail }) {
   const [showRaw, setShowRaw] = useState(false)
   type Item = { at: string; tone: string; title: string; text: string }
   const items: Item[] = [
-    { at: sample.receivedAt, tone: 'done', title: 'Received from the analyser', text: sample.instrument || 'Analyser' },
+    { at: sample.receivedAt, tone: 'done', title: 'Received from the analyser', text: sample.analyser || sample.instrument || 'Analyser' },
     ...sample.edits.map((e) => ({
       at: e.at, tone: 'edit', title: `${e.code} changed from ${e.oldValue} to ${e.newValue}`, text: `${e.user} · ${e.reason}`
     })),

@@ -17,12 +17,15 @@ export function Worklist(props: {
   samples: SampleSummary[]
   filter: SampleFilter
   counts?: Status['counts']
+  /** Every configured analyser; with more than one, rows name theirs and can be filtered by it. */
+  analysers?: Status['analysers']
   selectedId: number | null
   onFilter(f: SampleFilter): void
   onSelect(id: number): void
   onTest(): void
 }) {
   const { samples, filter, counts } = props
+  const several = (props.analysers?.length ?? 0) > 1
   const seen = useRef<Set<number> | null>(null)
   const [fresh, setFresh] = useState<Set<number>>(new Set())
 
@@ -77,12 +80,32 @@ export function Worklist(props: {
             )
           })}
         </div>
+        {several && (
+          <div className="chips chips-analyser" role="tablist" aria-label="Analyser">
+            <button
+              role="tab" aria-selected={!filter.analyser}
+              className={!filter.analyser ? 'chip on' : 'chip'}
+              onClick={() => props.onFilter({ ...filter, analyser: undefined })}
+            >
+              Every analyser
+            </button>
+            {props.analysers!.map((a) => (
+              <button
+                key={a.id} role="tab" aria-selected={filter.analyser === a.id}
+                className={filter.analyser === a.id ? 'chip on' : 'chip'}
+                onClick={() => props.onFilter({ ...filter, analyser: a.id })}
+              >
+                {a.name}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="rows">
         {samples.length === 0 && (
           <div className="empty">
-            {filter.search || filter.view !== 'all' ? (
+            {filter.search || filter.view !== 'all' || filter.analyser ? (
               <>
                 <p>No samples match this filter.</p>
                 <button className="btn" onClick={() => props.onFilter({ view: 'all', search: '' })}>Show all samples</button>
@@ -122,6 +145,7 @@ export function Worklist(props: {
                   })}
                 </span>
                 <span className="row-tags">
+                  {several && <span className="tag tag-source">{s.analyser || 'Removed analyser'}</span>}
                   {s.delivery === 'held' && <span className="tag tag-held">{DELIVERY_LABEL.held}</span>}
                   {s.delivery === 'failed' && <span className="tag tag-critical">{DELIVERY_LABEL.failed}</span>}
                   {s.delivery === 'pending' && <span className="tag">{DELIVERY_LABEL.pending}</span>}

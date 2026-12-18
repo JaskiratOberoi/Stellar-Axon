@@ -55,8 +55,10 @@ describe('engine end to end', () => {
     apiPort = await freePort()
     engine = new Engine(dir, 'test', ':memory:')
     await engine.saveSettings({
-      inbound: { port: await freePort(), sendAck: false },
-      targets: [{ id: 't1', name: 'Downstream', host: '127.0.0.1', port: down.port, enabled: true }],
+      analysers: [{
+        id: 'analyser-1', name: 'EDAN H60', port: await freePort(), enabled: true, sendAck: false,
+        targets: [{ id: 't1', name: 'Downstream', host: '127.0.0.1', port: down.port, enabled: true }]
+      }],
       hold: { critical: false, abnormal: false },
       api: { enabled: true, port: apiPort, network: false, key: 'secret-key' },
       reviewer: ''
@@ -143,9 +145,10 @@ describe('engine end to end', () => {
 
   it('keeps results queued while the target is down and sends them when it comes back', async () => {
     const port = await freePort()
+    const s = engine.getSettings()
     await engine.saveSettings({
-      ...engine.getSettings(),
-      targets: [{ id: 't2', name: 'Late', host: '127.0.0.1', port, enabled: true }]
+      ...s,
+      analysers: [{ ...s.analysers[0], targets: [{ id: 't2', name: 'Late', host: '127.0.0.1', port, enabled: true }] }]
     })
     const id = engine.ingest(buildH60Message({ sampleId: 'BC5', values: NORMAL }), 'test')
     await new Promise((r) => setTimeout(r, 300))
@@ -179,5 +182,111 @@ describe('engine end to end', () => {
     expect(one.alerts.length).toBeGreaterThan(0)
     const by = await json('/samples/by-sample-id/BC6', { 'X-Axon-Key': 'secret-key' })
     expect(by.samples[0].id).toBe(id)
+  })
+})
+
+describe('more than one analyser', () => {
+  let dir: string
+  let engine: Engine
+  let synA: Awaited<ReturnType<typeof downstream>>
+  let synB: Awaited<ReturnType<typeof downstream>>
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'axon-multi-'))
+    synA = await downstream()
+    synB = await downstream()
+    engine = new Engine(dir, 'test', ':memory:')
+    await engine.saveSettings({
+      ...engine.getSettings(),
+      api: { enabled: false, port: await freePort(), network: false, key: 'k' },
+      analysers: [
+        { id: 'h60-a', name: 'H60 Ward', port: await freePort(), enabled: true, sendAck: false,
+          targets: [{ id: 'syn-a', name: 'Synapse 11001', host: '127.0.0.1', port: synA.port, enabled: true }] },
+        { id: 'h60-b', name: 'H60 OPD', port: await freePort(), enabled: true, sendAck: false,
+          targets: [{ id: 'syn-b', name: 'Synapse 11003', host: '127.0.0.1', port: synB.port, enabled: true }] }
+      ]
+    })
+    await engine.start()
+  })
+
+  afterEach(async () => {
+    await engine.stop()
+    for (const d of [synA, synB]) {
+      d.server.emit('close-all')
+      await new Promise<void>((r) => d.server.close(() => r()))
+    }
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('listens on each analyser port and sends each one only to its own target', async () => {
+    const status = engine.getStatus()
+    expect(status.analysers.map((a) => a.listening)).toEqual([true, true])
+
+    await engine.simulate('normal', 'h60-b')
+    await until(() => synB.received.length === 1)
+    await engine.simulate('critical', 'h60-a')
+    await until(() => synA.received.length === 1)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(synA.received).toHaveLength(1)
+    expect(synB.received).toHaveLength(1)
+
+    const all = engine.listSamples({})
+    expect(all.map((s) => s.analyser).sort()).toEqual(['H60 OPD', 'H60 Ward'])
+    expect(engine.listSamples({ analyser: 'h60-a' })).toHaveLength(1)
+    expect(engine.listSamples({ analyser: 'h60-a' })[0].level).toBe('critical')
+  })
+
+  it('resends a corrected result only to the analyser it came from', async () => {
+    await engine.simulate('critical', 'h60-a')
+    await until(() => synA.received.length === 1)
+    const [s] = engine.listSamples({ analyser: 'h60-a' })
+    await until(() => engine.getSample(s.id)!.delivery === 'forwarded')
+    engine.editResult(s.id, 'PLT', '75', 'Dr Rao', 'Smear count')
+    engine.resend(s.id, 'Dr Rao')
+    await until(() => synA.received.length === 2)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(synB.received).toHaveLength(0)
+  })
+
+  it('stops listening for a removed analyser and frees its port', async () => {
+    const before = engine.getSettings()
+    const goneport = before.analysers[1].port
+    await engine.saveSettings({ ...before, analysers: [before.analysers[0]] })
+    expect(engine.getStatus().analysers).toHaveLength(1)
+    const probe = createServer()
+    await new Promise<void>((resolve, reject) => {
+      probe.once('error', reject)
+      probe.listen(goneport, '0.0.0.0', () => resolve())
+    })
+    await new Promise<void>((r) => probe.close(() => r()))
+  })
+
+  it('refuses two analysers on one port, and keeps the settings it had', async () => {
+    const before = engine.getSettings()
+    const clash = { ...before, analysers: [before.analysers[0], { ...before.analysers[1], port: before.analysers[0].port }] }
+    await expect(engine.saveSettings(clash)).rejects.toThrow(/both use port/)
+    expect(engine.getSettings().analysers[1].port).toBe(before.analysers[1].port)
+  })
+})
+
+describe('settings from before more than one analyser', () => {
+  it('become the first analyser, and earlier results belong to it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'axon-migrate-'))
+    const { writeFileSync } = await import('node:fs')
+    writeFileSync(join(dir, 'settings.json'), JSON.stringify({
+      inbound: { port: 11000, sendAck: true },
+      targets: [{ id: 'target-1', name: 'Stellar Synapse', host: '192.168.1.10', port: 11001, enabled: true }],
+      hold: { critical: false, abnormal: false },
+      api: { enabled: false, port: 8765, network: false, key: 'k' },
+      reviewer: 'Tech'
+    }))
+    const engine = new Engine(dir, 'test', ':memory:')
+    const [a, ...rest] = engine.getSettings().analysers
+    expect(rest).toHaveLength(0)
+    expect(a).toMatchObject({ id: 'analyser-1', name: 'EDAN H60', port: 11000, sendAck: true, enabled: true })
+    expect(a.targets).toEqual([{ id: 'target-1', name: 'Stellar Synapse', host: '192.168.1.10', port: 11001, enabled: true }])
+    expect(engine.getSettings().reviewer).toBe('Tech')
+    await engine.stop()
+    rmSync(dir, { recursive: true, force: true })
   })
 })
