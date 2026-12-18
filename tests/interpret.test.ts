@@ -78,6 +78,20 @@ describe('reading a count as patterns', () => {
     expect(JSON.stringify(r)).not.toContain('Reactive lymphocyte picture')
   })
 
+  it('drops the "usually viral" lines when atypical lymphocytes are flagged', () => {
+    // Sample 99137804's white cells (14 Dec 2026): relative lymphocytosis, low NLR, ALY 3.6%.
+    const counts = { WBC: 9.08, 'NEU#': 3.59, 'NEU%': 39.7, 'LYM#': 4.91, 'LYM%': 54.0, 'MON#': 0.34, 'MON%': 3.7, 'EOS#': 0.22, 'EOS%': 2.4, 'BAS#': 0.02, 'BAS%': 0.2, NLR: 0.73 }
+    const flagged = read({ ...counts, 'ALY%': 3.6, 'ALY#': 0.32 })!
+    expect(flagged.white.title).toBe('Relative lymphocytosis')
+    expect(flagged.white.meaning).toContain('a viral cause is not assumed')
+    expect(JSON.stringify(flagged.white)).not.toMatch(/viral illness;|after a viral illness/)
+    expect(flagged.white.points.find((p) => p.startsWith('NLR'))).toContain('read it with the note on them below')
+    // Without the flag the usual wording stays.
+    const plain = read(counts)!
+    expect(plain.white.meaning).toContain('Often follows a viral illness')
+    expect(plain.white.points.find((p) => p.startsWith('NLR'))).toContain('as during or after a viral illness')
+  })
+
   it('reads lymphocytes above 5 x10^9/L as a lymphoproliferative disorder to rule out, not a viral picture', () => {
     // An elderly-CLL-like count: WBC 18, lymphocytes 14.2, mild anaemia.
     const r = read({ WBC: 18.0, 'NEU#': 3.1, 'NEU%': 17.2, 'LYM#': 14.2, 'LYM%': 78.9, 'MON#': 0.5, 'MON%': 2.8, 'EOS#': 0.15, 'EOS%': 0.8, 'BAS#': 0.05, 'BAS%': 0.3, NLR: 0.22, HGB: 112, 'ALY%': 3.1 })!

@@ -252,7 +252,9 @@ export function interpret(observations: RuleObs[]): Reading | null {
   } else if (nlr != null && nlrBand === 0 && anc && anc.v >= 1.5) {
     whitePoints.push(alc && alc.v > LYMPHOCYTOSIS_ABOVE
       ? `NLR ${fx(nlr, 2)} is low because lymphocytes are markedly raised (read below).`
-      : `NLR ${fx(nlr, 2)} is low: lymphocytes relatively predominate, as during or after a viral illness.`)
+      : high(aly)
+        ? `NLR ${fx(nlr, 2)} is low: lymphocytes relatively predominate. With atypical lymphocytes flagged, read it with the note on them below.`
+        : `NLR ${fx(nlr, 2)} is low: lymphocytes relatively predominate, as during or after a viral illness.`)
   }
   if (high(aly)) {
     whitePoints.push(`Atypical lymphocytes are flagged (${fx(aly!.v, 1)}%). Most often these are reactive cells of a viral illness such as dengue, glandular fever (EBV) or cytomegalovirus, but the analyser cannot tell them from abnormal lymphoid cells (CLL, lymphoma, other lymphoproliferative disorders). A smear review decides; if the cells look abnormal, flow cytometry (immunophenotyping) is the next step.`)
@@ -282,7 +284,10 @@ export function interpret(observations: RuleObs[]): Reading | null {
   ])
   const whiteRead: Text = whiteBase.ok && diffOff
     ? { title: 'Normal total count, with changes in the differential', meaning: `Total white-cell count is within its reference interval. Within it, ${diffOff}.`, ok: false }
-    : whiteBase
+    : lead === 'lymphocytes' && wbcL !== 'low' && (high(aly) || (alc != null && alc.v > LYMPHOCYTOSIS_ABOVE))
+      // Atypical cells or a count above the CLL threshold: the "usually viral" line would prejudge the cause.
+      ? { ...whiteBase, meaning: `${whiteBase.meaning.split('. ')[0]}. ${high(aly) ? 'With atypical lymphocytes flagged, a viral cause is not assumed: read the note on them below.' : `With lymphocytes above ${LYMPHOCYTOSIS_ABOVE} ×10⁹/L, a viral cause is not assumed: read the three cell lines together below.`}` }
+      : whiteBase
 
   /* ---- platelets --------------------------------------------------------------- */
   const plateletPoints: string[] = []
