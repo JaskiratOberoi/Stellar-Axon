@@ -210,17 +210,24 @@ export function parseEdanH60(body: Buffer): ParsedSample {
   return out
 }
 
+/** The arrow flags as their UTF-8 bytes, in the latin1 view rewriteEdited works on. */
+const UP = Buffer.from('\u2191', 'utf8').toString('latin1')
+const DOWN = Buffer.from('\u2193', 'utf8').toString('latin1')
+
 /**
  * Produce the message to send downstream when results were edited: the
  * analyser's own message with only the edited OBX values replaced (OBX-5, the
  * value part of OBX-12, and the H/L flag in OBX-13 re-derived from the range the
- * analyser sent). Every other byte is left exactly as received.
+ * analyser sent, written as arrows when the analyser uses arrows). Every other byte is left exactly as received.
  */
 export function rewriteEdited(body: Buffer, edits: Map<string, string>): Buffer {
   if (edits.size === 0) return body
   // latin1 round-trips every byte, so untouched segments stay identical.
   const lines = body.toString('latin1').split('\r')
   const usesN = lines.some((l) => l.startsWith('OBX|') && cleanFlag(l.split('|')[13]) === 'N')
+  // An analyser set to show arrows gets arrows back, as its own UTF-8 bytes.
+  const usesArrows = lines.some((l) => l.startsWith('OBX|') && /[\u2191\u2193]/.test(Buffer.from(l.split('|')[13] || '', 'latin1').toString('utf8')))
+  const [hi, lo] = usesArrows ? [UP, DOWN] : ['H', 'L']
   const out = lines.map((line) => {
     if (!line.startsWith('OBX|')) return line
     const f = line.split('|')
@@ -232,7 +239,7 @@ export function rewriteEdited(body: Buffer, edits: Map<string, string>): Buffer 
     const [low, high] = parseRange(f[7] || '')
     const n = Number(next)
     if (f.length > 13 && low !== null && high !== null && !Number.isNaN(n)) {
-      f[13] = n < low ? 'L' : n > high ? 'H' : usesN ? 'N' : ''
+      f[13] = n < low ? lo : n > high ? hi : usesN ? 'N' : ''
     }
     return f.join('|')
   })

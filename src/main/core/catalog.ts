@@ -93,10 +93,12 @@ export function findParam(code: string): ParamDef | undefined {
 
 /**
  * Analyser flags as letters. The H60 shows H (high), L (low) and R (the result
- * is unreliable and needs review), alone or combined, e.g. "R L".
+ * is unreliable and needs review), alone or combined, e.g. "R L". Its display
+ * setting can show ↑ and ↓ instead of H and L (manual 5.2.5); those are read as
+ * H and L in case the analyser sends them that way too.
  */
 export function cleanFlag(raw: string | undefined): string {
-  return (raw || '').split('~')[0].toUpperCase().replace(/[^A-Z]/g, '')
+  return (raw || '').split('~')[0].replace(/↑/g, 'H').replace(/↓/g, 'L').toUpperCase().replace(/[^A-Z]/g, '')
 }
 export const flagHigh = (flag: string): boolean => flag.includes('H')
 export const flagLow = (flag: string): boolean => flag.includes('L')

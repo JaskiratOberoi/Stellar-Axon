@@ -104,6 +104,32 @@ describe('EDAN H60 parser', () => {
   })
 })
 
+describe('arrow flags (the H60 display setting that shows ↑ and ↓ for H and L)', () => {
+  const arrows = [
+    'MSH|^~\\&|H60^4131|EDANLAB|||20261213101500||ORU^R01|17|P|2.4||||0||UTF8',
+    'PID|7|8829820|null ^0||||0',
+    'OBR||12||EDANLAB^H60^Sample|0|General|20261213101455',
+    'OBX||NM|0|WBC|2.80|10\\S\\9/L|3.50-9.50|0||0||2.80^10\\S\\9/L|↓',
+    'OBX||NM|0|PLT|412|10\\S\\9/L|125-350|0||0||412^10\\S\\9/L|↑',
+    'OBX||NM|1^R|LYM%|61.0|%|20.0-50.0|0||0||61.0^%|↑',
+    'OBX||NM|0|HGB|131|g/L|115-175|0||0||131^g/L|'
+  ].join('\r')
+  const body = Buffer.from(arrows, 'utf8')
+
+  it('reads ↑ as H and ↓ as L, keeping the unreliable mark', () => {
+    const flags = Object.fromEntries(parseEdanH60(body).observations.map((o) => [o.code, o.flag]))
+    expect(flags).toMatchObject({ WBC: 'L', PLT: 'H', 'LYM%': 'RH', HGB: '' })
+  })
+
+  it('writes arrows back when an edit moves a value across its range', () => {
+    const out = rewriteEdited(body, new Map([['WBC', '5.10'], ['HGB', '190']])).toString('utf8').split('\r')
+    expect(out.find((l) => l.includes('|WBC|'))!.split('|')[13]).toBe('')
+    expect(out.find((l) => l.includes('|HGB|'))!.split('|')[13]).toBe('↑')
+    // Untouched rows keep their bytes.
+    expect(out.find((l) => l.includes('|PLT|'))).toBe(arrows.split('\r')[4])
+  })
+})
+
 describe('edited message', () => {
   const raw = buildH60Message({ sampleId: 'S1', values: NORMAL })
 
